@@ -2,7 +2,28 @@
 
 O `tetra-learn` é 100% estático (HTML, CSS, JS e WASM). Não há backend.
 
-## 1. Gerar build de produção
+## Opção A: Docker (Recomendado)
+
+### Build & Run direto
+```bash
+docker build -t tetra-learn:latest .
+docker run -d --name tetra-learn --restart unless-stopped -p 8080:80 tetra-learn:latest
+```
+
+### Ou via Docker Compose
+```bash
+PORT=8080 docker compose up -d --build
+```
+
+- Healthcheck integrado em `GET /health` (`200 ok`).
+- Imagem final baseada em `nginx:1.27-alpine` (~45 MB em disco, ~4 MB de RAM) com `gzip`, MIME `application/wasm` e cache otimizado.
+- Para expor em HTTPS com domínio próprio na VPS, basta apontar seu reverse proxy (Nginx/Caddy/Traefik) para `http://127.0.0.1:8080`.
+
+---
+
+## Opção B: Build local + rsync (sem Docker)
+
+### 1. Gerar build de produção
 
 ```bash
 ./scripts/build-dist.sh

@@ -1,0 +1,9 @@
+target/
+dist/
+web/pkg/
+.git/
+.gitignore
+docs/
+scripts/
+README.md
+*.md

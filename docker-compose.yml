@@ -1,0 +1,8 @@
+services:
+  tetra-learn:
+    build: .
+    image: tetra-learn:latest
+    container_name: tetra-learn
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:80"
