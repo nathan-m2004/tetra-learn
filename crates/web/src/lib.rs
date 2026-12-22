@@ -323,7 +323,8 @@ pub fn start() -> Result<(), JsValue> {
     wire_handling_controls(&document, &app)?;
 
     // Main animation loop
-    let raf_cb: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
+    type RafCallback = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
+    let raf_cb: RafCallback = Rc::new(RefCell::new(None));
     let raf_cb_clone = Rc::clone(&raf_cb);
     let app_loop = Rc::clone(&app);
     let win_loop = window.clone();

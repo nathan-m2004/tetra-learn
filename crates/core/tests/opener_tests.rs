@@ -156,15 +156,14 @@ fn pco_fills_exact_6x4_box() {
         let cleared = board.lock_piece(p.piece, p.rot, p.x, p.y);
         assert_eq!(cleared, 0);
     }
-    for y in 0..4 {
+    for (y, &row) in board.rows.iter().enumerate().take(4) {
         assert_eq!(
-            board.rows[y], 0b00_0011_1111,
-            "PCO row {y} expected 0b00_0011_1111, got {:010b}",
-            board.rows[y]
+            row, 0b00_0011_1111,
+            "PCO row {y} expected 0b00_0011_1111, got {row:010b}",
         );
     }
-    for y in 4..8 {
-        assert_eq!(board.rows[y], 0, "PCO row {y} should be empty");
+    for (y, &row) in board.rows.iter().enumerate().take(8).skip(4) {
+        assert_eq!(row, 0, "PCO row {y} should be empty");
     }
 }
 

@@ -48,12 +48,12 @@ pub fn extract_features(rows: &[u16; BOARD_HEIGHT]) -> BoardFeatures {
     let mut heights = [0u8; BOARD_WIDTH];
     let mut max_height = 0i32;
 
-    for x in 0..BOARD_WIDTH {
+    for (x, height) in heights.iter_mut().enumerate() {
         let mask = 1u16 << x;
         for y in (0..BOARD_HEIGHT).rev() {
             if (rows[y] & mask) != 0 {
                 let h = (y + 1) as u8;
-                heights[x] = h;
+                *height = h;
                 if (h as i32) > max_height {
                     max_height = h as i32;
                 }
@@ -63,22 +63,22 @@ pub fn extract_features(rows: &[u16; BOARD_HEIGHT]) -> BoardFeatures {
     }
 
     let mut bumpiness = 0i32;
-    for x in 0..(BOARD_WIDTH - 1) {
-        bumpiness += (heights[x] as i32 - heights[x + 1] as i32).abs();
+    for pair in heights.windows(2) {
+        bumpiness += (pair[0] as i32 - pair[1] as i32).abs();
     }
 
     let mut holes = 0i32;
     let mut covered_cells = 0i32;
     let mut col_transitions = 0i32;
 
-    for x in 0..BOARD_WIDTH {
+    for (x, &col_h) in heights.iter().enumerate() {
         let mask = 1u16 << x;
-        let h = heights[x] as usize;
+        let h = col_h as usize;
         let mut seen_hole = false;
         let mut prev_filled = true; // Floor counts as filled
 
-        for y in 0..h {
-            let filled = (rows[y] & mask) != 0;
+        for &row in &rows[..h] {
+            let filled = (row & mask) != 0;
             if filled != prev_filled {
                 col_transitions += 1;
                 prev_filled = filled;
@@ -97,8 +97,7 @@ pub fn extract_features(rows: &[u16; BOARD_HEIGHT]) -> BoardFeatures {
     }
 
     let mut row_transitions = 0i32;
-    for y in 0..(max_height as usize) {
-        let row = rows[y];
+    for &row in &rows[..(max_height as usize)] {
         let mut prev_filled = true; // Left wall counts as filled
         for x in 0..BOARD_WIDTH {
             let filled = (row & (1u16 << x)) != 0;
@@ -137,8 +136,8 @@ pub fn t_spin_cavity_score(rows: &[u16; BOARD_HEIGHT], heights: &[u8; BOARD_WIDT
         (rows[y] & (1u16 << x)) != 0
     };
 
-    for c in 1..(BOARD_WIDTH - 1) {
-        let y = heights[c] as usize;
+    for (c, &col_h) in heights.iter().enumerate().take(BOARD_WIDTH - 1).skip(1) {
+        let y = col_h as usize;
         if y + 2 >= BOARD_HEIGHT {
             continue;
         }

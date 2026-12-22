@@ -18,6 +18,7 @@ struct BeamNode {
     total_score: i32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expand_piece(
     node: &BeamNode,
     piece: Piece,
@@ -200,7 +201,7 @@ pub fn best_move(
             break;
         }
 
-        next_candidates.sort_unstable_by(|a, b| b.total_score.cmp(&a.total_score));
+        next_candidates.sort_unstable_by_key(|a| std::cmp::Reverse(a.total_score));
 
         let mut seen: HashSet<([u16; BOARD_HEIGHT], Option<Piece>, usize)> =
             HashSet::with_capacity(cfg.beam_width * 2);

@@ -59,9 +59,9 @@ pub fn render(
         if row_mask == 0 {
             continue;
         }
-        for x in 0..BOARD_WIDTH {
+        for (x, &cid) in game.board.colors[y].iter().enumerate() {
             if (row_mask & (1 << x)) != 0 {
-                let color = Piece::from_color_id(game.board.colors[y][x])
+                let color = Piece::from_color_id(cid)
                     .map(|p| p.color_hex())
                     .unwrap_or("#64748b");
                 draw_cell(ctx, x as i8, y as i8, color, 1.0);
