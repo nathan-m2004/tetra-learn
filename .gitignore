@@ -1,0 +1,19 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# WASM / Web builds
+/pkg/
+/dist/
+/web/pkg/
+
+# OS / Editor
+.DS_Store
+*.swp
+.vscode/
+
+# Obsidian (keep vault config if any, ignore ephemeral workspace state)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
