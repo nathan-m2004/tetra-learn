@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tetra-learn</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="layout">
+    <section class="stage">
+      <header class="topbar">
+        <h1>tetra-learn</h1>
+        <span class="badge">RUST + WASM</span>
+      </header>
+      <canvas id="game-canvas"></canvas>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h2>Handling</h2>
+        <label class="field">
+          <span>DAS (ms)</span>
+          <input id="das-input" type="number" min="0" max="500" step="1" value="133" />
+        </label>
+        <label class="field">
+          <span>ARR (ms, 0 = ∞)</span>
+          <input id="arr-input" type="number" min="0" max="200" step="1" value="10" />
+        </label>
+        <label class="field">
+          <span>SDF (0 = ∞)</span>
+          <input id="sdf-input" type="number" min="0" max="60" step="1" value="0" />
+        </label>
+        <label class="toggle">
+          <input id="gravity-toggle" type="checkbox" />
+          <span>Gravidade ligada</span>
+        </label>
+        <div class="actions">
+          <button id="btn-undo" type="button">Undo (Backspace)</button>
+          <button id="btn-reset" type="button">Reset (R)</button>
+        </div>
+      </div>
+
+      <div class="card controls">
+        <h2>Controles Padrão</h2>
+        <ul>
+          <li><kbd>←</kbd> <kbd>→</kbd> Mover</li>
+          <li><kbd>↓</kbd> Soft Drop</li>
+          <li><kbd>Space</kbd> Hard Drop</li>
+          <li><kbd>↑</kbd> Girar CW</li>
+          <li><kbd>Z</kbd> Girar CCW</li>
+          <li><kbd>A</kbd> Girar 180°</li>
+          <li><kbd>C</kbd> Hold</li>
+          <li><kbd>Backspace</kbd> Undo</li>
+          <li><kbd>R</kbd> Reset</li>
+        </ul>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module">
+    import init from "./pkg/tetra_web.js";
+    init();
+  </script>
+</body>
+</html>

@@ -3,12 +3,12 @@
 ## Fase 1 — Core + Jogo Jogável
 > **Objetivo:** Tetris fiel ao padrão TETR.IO/Jstris rodando 100% em Rust/WASM no navegador.
 
-- [ ] Criar Cargo workspace (`crates/core` e `crates/web`) e shell estático (`web/`)
-- [ ] Implementar bitboard (`[u16; 24]`), peças, colisão, line clear e detecção de T-Spin
-- [ ] Implementar SRS+ completo (CW, CCW, 180° + wall kicks) com testes unitários
-- [ ] Implementar 7-bag, Hold, Next 5, Undo stack e Reset rápido
-- [ ] Implementar Canvas 2D renderer + loop de input (DAS / ARR / SDF) em `crates/web`
-- [ ] Persistência de keybinds e handling em `localStorage`
+- [x] Criar Cargo workspace (`crates/core` e `crates/web`) e shell estático (`web/`)
+- [x] Implementar bitboard (`[u16; 24]`), peças, colisão, line clear e detecção de T-Spin
+- [x] Implementar SRS+ completo (CW, CCW, 180° + wall kicks) com testes unitários
+- [x] Implementar 7-bag, Hold, Next 5, Undo stack e Reset rápido
+- [x] Implementar Canvas 2D renderer + loop de input (DAS / ARR / SDF) em `crates/web`
+- [x] Persistência de keybinds e handling em `localStorage`
 
 ## Fase 2 — Openers (TKI-3, MKO, PCO)
 > **Objetivo:** treinar openers com target ghost exato, espelhamento e alerta de `HOLD`.

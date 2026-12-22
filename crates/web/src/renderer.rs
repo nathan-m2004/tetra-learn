@@ -1,0 +1,269 @@
+use tetra_core::{
+    GameState, Piece, Placement, Rotation, TSpinKind, BOARD_WIDTH, NEXT_QUEUE_LEN, VISIBLE_HEIGHT,
+};
+use web_sys::CanvasRenderingContext2d;
+
+const CELL: f64 = 28.0;
+const SIDE_W: f64 = 136.0;
+const BOARD_W: f64 = CELL * BOARD_WIDTH as f64;
+const PEEK_ROWS: usize = 2;
+const TOP_PAD: f64 = 18.0;
+const BOARD_X: f64 = SIDE_W;
+const BOARD_Y: f64 = TOP_PAD + CELL * PEEK_ROWS as f64;
+const BOARD_H: f64 = CELL * VISIBLE_HEIGHT as f64;
+
+pub const CANVAS_W: u32 = (SIDE_W * 2.0 + BOARD_W) as u32;
+pub const CANVAS_H: u32 = (BOARD_Y + BOARD_H + 24.0) as u32;
+
+pub fn render(
+    ctx: &CanvasRenderingContext2d,
+    game: &GameState,
+    pps: f64,
+    target_ghost: Option<(Placement, bool)>,
+) {
+    // Background
+    ctx.set_fill_style_str("#0b0f17");
+    ctx.fill_rect(0.0, 0.0, CANVAS_W as f64, CANVAS_H as f64);
+
+    // Playfield background
+    ctx.set_fill_style_str("#111827");
+    ctx.fill_rect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+
+    // Grid lines
+    ctx.set_stroke_style_str("#1e293b");
+    ctx.set_line_width(1.0);
+    ctx.begin_path();
+    for x in 0..=BOARD_WIDTH {
+        let px = BOARD_X + x as f64 * CELL + 0.5;
+        ctx.move_to(px, BOARD_Y);
+        ctx.line_to(px, BOARD_Y + BOARD_H);
+    }
+    for y in 0..=VISIBLE_HEIGHT {
+        let py = BOARD_Y + y as f64 * CELL + 0.5;
+        ctx.move_to(BOARD_X, py);
+        ctx.line_to(BOARD_X + BOARD_W, py);
+    }
+    ctx.stroke();
+
+    // Board border
+    ctx.set_stroke_style_str("#334155");
+    ctx.set_line_width(2.0);
+    ctx.stroke_rect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+
+    // Placed blocks (including 2 peek rows above top)
+    let max_draw_y = VISIBLE_HEIGHT + PEEK_ROWS;
+    for y in 0..max_draw_y {
+        let row_mask = game.board.rows[y];
+        if row_mask == 0 {
+            continue;
+        }
+        for x in 0..BOARD_WIDTH {
+            if (row_mask & (1 << x)) != 0 {
+                let color = Piece::from_color_id(game.board.colors[y][x])
+                    .map(|p| p.color_hex())
+                    .unwrap_or("#64748b");
+                draw_cell(ctx, x as i8, y as i8, color, 1.0);
+            }
+        }
+    }
+
+    // Strategy target ghost (Phase 2/3 hook)
+    if let Some((target, should_hold)) = target_ghost {
+        for (dx, dy) in target.piece.cells(target.rot) {
+            draw_target_cell(ctx, target.x + dx, target.y + dy, target.piece.color_hex());
+        }
+        if should_hold {
+            ctx.set_fill_style_str("#f59e0b");
+            ctx.set_font("bold 14px ui-monospace, monospace");
+            let _ = ctx.fill_text("PRESS HOLD!", 20.0, BOARD_Y + 114.0);
+        }
+    }
+
+    if !game.game_over {
+        // Drop preview ghost (subtle)
+        let gy = game.ghost_y();
+        let active_color = game.active.piece.color_hex();
+        for (dx, dy) in game.active.piece.cells(game.active.rot) {
+            draw_ghost_cell(ctx, game.active.x + dx, gy + dy, active_color);
+        }
+
+        // Active piece
+        for (dx, dy) in game.active.piece.cells(game.active.rot) {
+            draw_cell(ctx, game.active.x + dx, game.active.y + dy, active_color, 1.0);
+        }
+    } else {
+        ctx.set_fill_style_str("rgba(11, 15, 23, 0.75)");
+        ctx.fill_rect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+        ctx.set_fill_style_str("#f87171");
+        ctx.set_font("bold 22px ui-monospace, monospace");
+        let _ = ctx.fill_text("TOP OUT", BOARD_X + 86.0, BOARD_Y + BOARD_H * 0.48);
+        ctx.set_fill_style_str("#cbd5e1");
+        ctx.set_font("13px ui-monospace, monospace");
+        let _ = ctx.fill_text("Press R to Reset", BOARD_X + 76.0, BOARD_Y + BOARD_H * 0.54);
+    }
+
+    // Left panel: HOLD + Stats
+    draw_panel_label(ctx, "HOLD", 20.0, BOARD_Y + 14.0);
+    draw_box(ctx, 16.0, BOARD_Y + 22.0, 104.0, 72.0);
+    if let Some(held) = game.hold {
+        let alpha = if game.can_hold { 1.0 } else { 0.35 };
+        draw_mini_piece(ctx, held, 68.0, BOARD_Y + 58.0, 18.0, alpha);
+    }
+
+    // Stats on left panel
+    let stats_y = BOARD_Y + 150.0;
+    draw_stat(ctx, "PIECES", &game.pieces_placed.to_string(), 20.0, stats_y);
+    draw_stat(ctx, "LINES", &game.lines_cleared.to_string(), 20.0, stats_y + 52.0);
+    draw_stat(ctx, "PPS", &format!("{:.2}", pps), 20.0, stats_y + 104.0);
+    if game.b2b_count > 1 {
+        draw_stat(ctx, "B2B", &format!("x{}", game.b2b_count - 1), 20.0, stats_y + 156.0);
+    }
+    if game.combo > 0 {
+        draw_stat(ctx, "COMBO", &format!("{}x", game.combo), 20.0, stats_y + 208.0);
+    }
+
+    // Last clear badge
+    if let Some(clear) = game.last_clear {
+        let label = match (clear.t_spin, clear.lines) {
+            (TSpinKind::Full, 1) => "T-SPIN SINGLE",
+            (TSpinKind::Full, 2) => "T-SPIN DOUBLE",
+            (TSpinKind::Full, 3) => "T-SPIN TRIPLE",
+            (TSpinKind::Full, _) => "T-SPIN",
+            (TSpinKind::Mini, 1) => "T-SPIN MINI S",
+            (TSpinKind::Mini, 2) => "T-SPIN MINI D",
+            (TSpinKind::Mini, _) => "T-SPIN MINI",
+            (TSpinKind::None, 4) => "QUAD",
+            (TSpinKind::None, 3) => "TRIPLE",
+            (TSpinKind::None, 2) => "DOUBLE",
+            (TSpinKind::None, 1) => "SINGLE",
+            _ => "",
+        };
+        if !label.is_empty() {
+            ctx.set_fill_style_str("#c084fc");
+            ctx.set_font("bold 12px ui-monospace, monospace");
+            let _ = ctx.fill_text(label, 16.0, BOARD_Y + BOARD_H - 28.0);
+        }
+        if clear.perfect_clear {
+            ctx.set_fill_style_str("#facc15");
+            ctx.set_font("bold 13px ui-monospace, monospace");
+            let _ = ctx.fill_text("ALL CLEAR!", 16.0, BOARD_Y + BOARD_H - 10.0);
+        }
+    }
+
+    // Right panel: NEXT 5
+    let right_x = BOARD_X + BOARD_W + 16.0;
+    draw_panel_label(ctx, "NEXT", right_x + 4.0, BOARD_Y + 14.0);
+    draw_box(ctx, right_x, BOARD_Y + 22.0, 104.0, 336.0);
+    for (i, piece) in game.next_pieces(NEXT_QUEUE_LEN).into_iter().enumerate() {
+        let cy = BOARD_Y + 58.0 + i as f64 * 64.0;
+        draw_mini_piece(ctx, piece, right_x + 52.0, cy, 17.0, 1.0);
+    }
+}
+
+fn cell_to_px(x: i8, y: i8) -> (f64, f64) {
+    let px = BOARD_X + x as f64 * CELL;
+    let py = BOARD_Y + (VISIBLE_HEIGHT as i8 - 1 - y) as f64 * CELL;
+    (px, py)
+}
+
+fn draw_cell(ctx: &CanvasRenderingContext2d, x: i8, y: i8, color: &str, alpha: f64) {
+    if x < 0 || x >= BOARD_WIDTH as i8 || y < 0 || y >= (VISIBLE_HEIGHT + PEEK_ROWS) as i8 {
+        return;
+    }
+    let (px, py) = cell_to_px(x, y);
+    ctx.save();
+    ctx.set_global_alpha(alpha);
+    ctx.set_fill_style_str(color);
+    ctx.fill_rect(px + 1.0, py + 1.0, CELL - 2.0, CELL - 2.0);
+    // Subtle top highlight
+    ctx.set_fill_style_str("rgba(255,255,255,0.18)");
+    ctx.fill_rect(px + 1.0, py + 1.0, CELL - 2.0, 4.0);
+    ctx.restore();
+}
+
+fn draw_ghost_cell(ctx: &CanvasRenderingContext2d, x: i8, y: i8, color: &str) {
+    if x < 0 || x >= BOARD_WIDTH as i8 || y < 0 || y >= (VISIBLE_HEIGHT + PEEK_ROWS) as i8 {
+        return;
+    }
+    let (px, py) = cell_to_px(x, y);
+    ctx.save();
+    ctx.set_global_alpha(0.22);
+    ctx.set_fill_style_str(color);
+    ctx.fill_rect(px + 2.0, py + 2.0, CELL - 4.0, CELL - 4.0);
+    ctx.set_global_alpha(0.5);
+    ctx.set_stroke_style_str(color);
+    ctx.set_line_width(1.5);
+    ctx.stroke_rect(px + 2.0, py + 2.0, CELL - 4.0, CELL - 4.0);
+    ctx.restore();
+}
+
+fn draw_target_cell(ctx: &CanvasRenderingContext2d, x: i8, y: i8, color: &str) {
+    if x < 0 || x >= BOARD_WIDTH as i8 || y < 0 || y >= (VISIBLE_HEIGHT + PEEK_ROWS) as i8 {
+        return;
+    }
+    let (px, py) = cell_to_px(x, y);
+    ctx.save();
+    ctx.set_global_alpha(0.32);
+    ctx.set_fill_style_str(color);
+    ctx.fill_rect(px + 1.5, py + 1.5, CELL - 3.0, CELL - 3.0);
+    ctx.set_global_alpha(0.95);
+    ctx.set_stroke_style_str("#ffffff");
+    ctx.set_line_width(2.0);
+    ctx.stroke_rect(px + 2.0, py + 2.0, CELL - 4.0, CELL - 4.0);
+    ctx.restore();
+}
+
+fn draw_mini_piece(
+    ctx: &CanvasRenderingContext2d,
+    piece: Piece,
+    cx: f64,
+    cy: f64,
+    size: f64,
+    alpha: f64,
+) {
+    let cells = piece.cells(Rotation::North);
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (10, -10, 10, -10);
+    for (dx, dy) in cells {
+        min_x = min_x.min(dx);
+        max_x = max_x.max(dx);
+        min_y = min_y.min(dy);
+        max_y = max_y.max(dy);
+    }
+    let w = (max_x - min_x + 1) as f64 * size;
+    let h = (max_y - min_y + 1) as f64 * size;
+    let ox = cx - w / 2.0;
+    let oy = cy - h / 2.0;
+
+    ctx.save();
+    ctx.set_global_alpha(alpha);
+    ctx.set_fill_style_str(piece.color_hex());
+    for (dx, dy) in cells {
+        let px = ox + (dx - min_x) as f64 * size;
+        let py = oy + (max_y - dy) as f64 * size;
+        ctx.fill_rect(px + 1.0, py + 1.0, size - 2.0, size - 2.0);
+    }
+    ctx.restore();
+}
+
+fn draw_panel_label(ctx: &CanvasRenderingContext2d, text: &str, x: f64, y: f64) {
+    ctx.set_fill_style_str("#94a3b8");
+    ctx.set_font("bold 12px ui-monospace, monospace");
+    let _ = ctx.fill_text(text, x, y);
+}
+
+fn draw_box(ctx: &CanvasRenderingContext2d, x: f64, y: f64, w: f64, h: f64) {
+    ctx.set_fill_style_str("#111827");
+    ctx.fill_rect(x, y, w, h);
+    ctx.set_stroke_style_str("#1e293b");
+    ctx.set_line_width(1.5);
+    ctx.stroke_rect(x, y, w, h);
+}
+
+fn draw_stat(ctx: &CanvasRenderingContext2d, label: &str, value: &str, x: f64, y: f64) {
+    ctx.set_fill_style_str("#64748b");
+    ctx.set_font("bold 11px ui-monospace, monospace");
+    let _ = ctx.fill_text(label, x, y);
+    ctx.set_fill_style_str("#f8fafc");
+    ctx.set_font("bold 18px ui-monospace, monospace");
+    let _ = ctx.fill_text(value, x, y + 20.0);
+}

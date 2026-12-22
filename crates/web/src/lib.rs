@@ -1,0 +1,252 @@
+mod config;
+mod input;
+mod renderer;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use tetra_core::GameState;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, HtmlInputElement, KeyboardEvent};
+
+use crate::config::AppConfig;
+use crate::input::InputState;
+
+struct App {
+    game: GameState,
+    input: InputState,
+    config: AppConfig,
+    ctx: CanvasRenderingContext2d,
+    last_time_ms: f64,
+    start_time_ms: Option<f64>,
+}
+
+impl App {
+    fn seed_now() -> u64 {
+        (js_sys::Date::now() as u64) ^ ((js_sys::Math::random() * u32::MAX as f64) as u64)
+    }
+
+    fn pps(&self, now_ms: f64) -> f64 {
+        match self.start_time_ms {
+            Some(t0) if self.game.pieces_placed > 0 => {
+                let secs = ((now_ms - t0) / 1000.0).max(0.05);
+                self.game.pieces_placed as f64 / secs
+            }
+            _ => 0.0,
+        }
+    }
+}
+
+#[wasm_bindgen(start)]
+pub fn start() -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let document = window.document().ok_or("no document")?;
+
+    let canvas: HtmlCanvasElement = document
+        .get_element_by_id("game-canvas")
+        .ok_or("missing #game-canvas")?
+        .dyn_into()?;
+    canvas.set_width(renderer::CANVAS_W);
+    canvas.set_height(renderer::CANVAS_H);
+
+    let ctx: CanvasRenderingContext2d = canvas
+        .get_context("2d")?
+        .ok_or("no 2d context")?
+        .dyn_into()?;
+
+    let config = AppConfig::load();
+    sync_inputs_from_config(&document, &config);
+
+    let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
+    let app = Rc::new(RefCell::new(App {
+        game: GameState::new(App::seed_now()),
+        input: InputState::default(),
+        config,
+        ctx,
+        last_time_ms: now,
+        start_time_ms: None,
+    }));
+
+    // Keyboard listeners
+    {
+        let app_down = Rc::clone(&app);
+        let perf = window.performance();
+        let on_keydown = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+            // Don't hijack typing in number inputs
+            if let Some(target) = e.target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let tag = target.tag_name();
+                if tag == "INPUT" || tag == "SELECT" || tag == "TEXTAREA" {
+                    return;
+                }
+            }
+            if e.repeat() {
+                e.prevent_default();
+                return;
+            }
+            let mut st = app_down.borrow_mut();
+            let prev_pieces = st.game.pieces_placed;
+            let code = e.code();
+            let seed = App::seed_now();
+            let cfg = st.config.clone();
+            let App {
+                ref mut input,
+                ref mut game,
+                ..
+            } = *st;
+            if input.on_key_down(&code, &cfg, game, seed) {
+                e.prevent_default();
+                if code == cfg.binds.reset {
+                    st.start_time_ms = None;
+                } else if st.start_time_ms.is_none() && st.game.pieces_placed > prev_pieces {
+                    st.start_time_ms = perf.as_ref().map(|p| p.now());
+                }
+            }
+        });
+        window.add_event_listener_with_callback("keydown", on_keydown.as_ref().unchecked_ref())?;
+        on_keydown.forget();
+    }
+
+    {
+        let app_up = Rc::clone(&app);
+        let on_keyup = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+            let mut st = app_up.borrow_mut();
+            let cfg = st.config.clone();
+            st.input.on_key_up(&e.code(), &cfg);
+        });
+        window.add_event_listener_with_callback("keyup", on_keyup.as_ref().unchecked_ref())?;
+        on_keyup.forget();
+    }
+
+    // Handling UI controls
+    wire_handling_controls(&document, &app)?;
+
+    // Main animation loop
+    let raf_cb: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
+    let raf_cb_clone = Rc::clone(&raf_cb);
+    let app_loop = Rc::clone(&app);
+    let win_loop = window.clone();
+
+    *raf_cb_clone.borrow_mut() = Some(Closure::new(move |now_ms: f64| {
+        {
+            let mut st = app_loop.borrow_mut();
+            let dt = (now_ms - st.last_time_ms).clamp(0.0, 50.0);
+            st.last_time_ms = now_ms;
+            let handling = st.config.handling.clone();
+            let App {
+                ref mut input,
+                ref mut game,
+                ..
+            } = *st;
+            input.step(dt, &handling, game);
+            let pps = st.pps(now_ms);
+            renderer::render(&st.ctx, &st.game, pps, None);
+        }
+        let _ = win_loop.request_animation_frame(
+            raf_cb.borrow().as_ref().unwrap().as_ref().unchecked_ref(),
+        );
+    }));
+
+    window.request_animation_frame(
+        raf_cb_clone
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unchecked_ref(),
+    )?;
+
+    Ok(())
+}
+
+fn sync_inputs_from_config(doc: &web_sys::Document, cfg: &AppConfig) {
+    if let Some(el) = doc
+        .get_element_by_id("das-input")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        el.set_value(&format!("{}", cfg.handling.das_ms as i32));
+    }
+    if let Some(el) = doc
+        .get_element_by_id("arr-input")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        el.set_value(&format!("{}", cfg.handling.arr_ms as i32));
+    }
+    if let Some(el) = doc
+        .get_element_by_id("sdf-input")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        el.set_value(&format!("{}", cfg.handling.sdf as i32));
+    }
+    if let Some(el) = doc
+        .get_element_by_id("gravity-toggle")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        el.set_checked(cfg.handling.gravity_enabled);
+    }
+}
+
+fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Result<(), JsValue> {
+    let bind_num = |id: &str, setter: fn(&mut AppConfig, f64)| -> Result<(), JsValue> {
+        if let Some(el) = doc
+            .get_element_by_id(id)
+            .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+        {
+            let app_c = Rc::clone(app);
+            let el_c = el.clone();
+            let cb = Closure::<dyn FnMut()>::new(move || {
+                if let Ok(val) = el_c.value().parse::<f64>() {
+                    let mut st = app_c.borrow_mut();
+                    setter(&mut st.config, val);
+                    st.config.save();
+                }
+            });
+            el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
+            cb.forget();
+        }
+        Ok(())
+    };
+
+    bind_num("das-input", |c, v| c.handling.das_ms = v.clamp(0.0, 500.0))?;
+    bind_num("arr-input", |c, v| c.handling.arr_ms = v.clamp(0.0, 200.0))?;
+    bind_num("sdf-input", |c, v| c.handling.sdf = v.clamp(0.0, 60.0))?;
+
+    if let Some(el) = doc
+        .get_element_by_id("gravity-toggle")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        let app_c = Rc::clone(app);
+        let el_c = el.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mut st = app_c.borrow_mut();
+            st.config.handling.gravity_enabled = el_c.checked();
+            st.config.save();
+        });
+        el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    if let Some(btn) = doc.get_element_by_id("btn-reset") {
+        let app_c = Rc::clone(app);
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mut st = app_c.borrow_mut();
+            st.game.reset(App::seed_now());
+            st.input.reset_timers();
+            st.start_time_ms = None;
+        });
+        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    if let Some(btn) = doc.get_element_by_id("btn-undo") {
+        let app_c = Rc::clone(app);
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mut st = app_c.borrow_mut();
+            st.game.undo();
+        });
+        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    Ok(())
+}
