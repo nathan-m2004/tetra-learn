@@ -22,6 +22,7 @@ impl OpenerId {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "tki3" => OpenerId::Tki3,
@@ -55,6 +56,7 @@ impl BagMode {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "random" => BagMode::Random,
@@ -221,9 +223,7 @@ impl OpenerTracker {
             let (swapped_active, new_hold, after_hold_rem) = match hold {
                 Some(h) => (h, Some(active), remaining_after_active.clone()),
                 None => {
-                    let Some(&first_next) = next_queue.first() else {
-                        return None;
-                    };
+                    let &first_next = next_queue.first()?;
                     let rem = if remaining_after_active.len() > 1 {
                         remaining_after_active[1..].to_vec()
                     } else {
