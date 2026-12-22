@@ -35,4 +35,13 @@
 - [x] Tela/modal de configuração de keybinds e handling (DAS/ARR/SDF)
 - [x] Pipeline de build otimizado (`lto = true`, `wasm-opt -Oz`) e instruções de deploy estático (Nginx/Caddy)
 
+## Fase 5 (v1.1) — UI Limpa, Customização Total & Áudio
+> **Objetivo:** tela de gameplay limpa com modal de menu, hierarquia visual clara, temas/skins/paletas e SFX sintéticos.
+
+- [x] Gameplay limpo (apenas Canvas + pill `⚙ Menu [Esc]`) e modal com 5 abas (`Esc` pausa input e gravidade)
+- [x] Inversão visual: Target Ghost translúcido sem borda branca vs Drop Preview e Peça Ativa com borda branca
+- [x] Sistema de temas (5), skins (4), paletas (4), sliders de grid/ghost/zoom, Next 1–5 e Modo Zen
+- [x] Presets de Handling em 1 clique e Export/Import de configurações
+- [x] Áudio sintético via Web Audio API (`AudioContext`) com controle de volume e mudo
+
 Ver também: [Arquitetura](./architecture.md) | [Estratégias & Solver](./strategies.md)

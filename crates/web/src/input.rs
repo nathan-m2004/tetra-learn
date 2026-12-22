@@ -1,6 +1,16 @@
-use tetra_core::{GameState, RotateDir};
+use tetra_core::{ClearInfo, GameState, RotateDir};
 
 use crate::config::{AppConfig, HandlingConfig};
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct InputEvents {
+    pub consumed: bool,
+    pub moved: bool,
+    pub rotated: bool,
+    pub held: bool,
+    pub hard_dropped: bool,
+    pub clear: Option<ClearInfo>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HorizDir {
@@ -28,24 +38,41 @@ impl InputState {
         self.gravity_elapsed = 0.0;
     }
 
-    /// Handles a non-repeating `keydown` event. Returns `true` if the key was consumed.
-    pub fn on_key_down(&mut self, code: &str, cfg: &AppConfig, game: &mut GameState, seed: u64) -> bool {
+    pub fn clear_held(&mut self) {
+        self.left_held = false;
+        self.right_held = false;
+        self.active_dir = None;
+        self.soft_drop_held = false;
+        self.reset_timers();
+    }
+
+    /// Handles a non-repeating `keydown` event.
+    pub fn on_key_down(
+        &mut self,
+        code: &str,
+        cfg: &AppConfig,
+        game: &mut GameState,
+        seed: u64,
+    ) -> InputEvents {
+        let mut ev = InputEvents::default();
         let b = &cfg.binds;
         if code == b.left {
             self.left_held = true;
             self.active_dir = Some(HorizDir::Left);
             self.das_elapsed = 0.0;
             self.arr_elapsed = 0.0;
-            game.move_x(-1);
-            return true;
+            ev.moved = game.move_x(-1);
+            ev.consumed = true;
+            return ev;
         }
         if code == b.right {
             self.right_held = true;
             self.active_dir = Some(HorizDir::Right);
             self.das_elapsed = 0.0;
             self.arr_elapsed = 0.0;
-            game.move_x(1);
-            return true;
+            ev.moved = game.move_x(1);
+            ev.consumed = true;
+            return ev;
         }
         if code == b.soft_drop {
             self.soft_drop_held = true;
@@ -55,41 +82,51 @@ impl InputState {
             } else {
                 game.soft_drop();
             }
-            return true;
+            ev.consumed = true;
+            return ev;
         }
         if code == b.hard_drop {
-            game.hard_drop();
+            let prev_pieces = game.pieces_placed;
+            ev.clear = game.hard_drop();
+            ev.hard_dropped = game.pieces_placed > prev_pieces;
             self.gravity_elapsed = 0.0;
-            return true;
+            ev.consumed = true;
+            return ev;
         }
         if code == b.rot_cw {
-            game.rotate(RotateDir::Cw);
-            return true;
+            ev.rotated = game.rotate(RotateDir::Cw);
+            ev.consumed = true;
+            return ev;
         }
         if code == b.rot_ccw {
-            game.rotate(RotateDir::Ccw);
-            return true;
+            ev.rotated = game.rotate(RotateDir::Ccw);
+            ev.consumed = true;
+            return ev;
         }
         if code == b.rot_180 {
-            game.rotate(RotateDir::Flip180);
-            return true;
+            ev.rotated = game.rotate(RotateDir::Flip180);
+            ev.consumed = true;
+            return ev;
         }
         if code == b.hold {
-            game.hold();
+            ev.held = game.hold();
             self.gravity_elapsed = 0.0;
-            return true;
+            ev.consumed = true;
+            return ev;
         }
         if code == b.undo {
             game.undo();
             self.gravity_elapsed = 0.0;
-            return true;
+            ev.consumed = true;
+            return ev;
         }
         if code == b.reset {
             game.reset(seed);
             self.reset_timers();
-            return true;
+            ev.consumed = true;
+            return ev;
         }
-        false
+        ev
     }
 
     pub fn on_key_up(&mut self, code: &str, cfg: &AppConfig) {
@@ -122,7 +159,9 @@ impl InputState {
         }
     }
 
-    pub fn step(&mut self, dt_ms: f64, handling: &HandlingConfig, game: &mut GameState) {
+    /// Advances DAS/ARR, soft drop, and optional gravity. Returns `true` if horizontal movement occurred.
+    pub fn step(&mut self, dt_ms: f64, handling: &HandlingConfig, game: &mut GameState) -> bool {
+        let mut moved = false;
         // Horizontal DAS / ARR
         if let Some(dir) = self.active_dir {
             let dx = match dir {
@@ -132,12 +171,16 @@ impl InputState {
             self.das_elapsed += dt_ms;
             if self.das_elapsed >= handling.das_ms {
                 if handling.arr_ms <= 0.0 {
-                    while game.move_x(dx) {}
+                    while game.move_x(dx) {
+                        moved = true;
+                    }
                 } else {
                     self.arr_elapsed += dt_ms;
                     while self.arr_elapsed >= handling.arr_ms {
                         self.arr_elapsed -= handling.arr_ms;
-                        if !game.move_x(dx) {
+                        if game.move_x(dx) {
+                            moved = true;
+                        } else {
                             break;
                         }
                     }
@@ -169,5 +212,7 @@ impl InputState {
                 game.soft_drop();
             }
         }
+
+        moved
     }
 }
