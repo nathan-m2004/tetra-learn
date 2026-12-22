@@ -12,6 +12,7 @@ Cargo.lock
 .DS_Store
 *.swp
 .vscode/
+.env
 
 # Obsidian (keep vault config if any, ignore ephemeral workspace state)
 .obsidian/workspace.json

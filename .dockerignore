@@ -7,3 +7,5 @@ docs/
 scripts/
 README.md
 *.md
+.env
+.env.*
