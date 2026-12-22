@@ -1,5 +1,6 @@
 use tetra_core::{
-    GameState, Piece, Placement, Rotation, TSpinKind, BOARD_WIDTH, NEXT_QUEUE_LEN, VISIBLE_HEIGHT,
+    GameState, MidgameStyle, OpenerId, Piece, Placement, Rotation, TSpinKind, BOARD_WIDTH,
+    NEXT_QUEUE_LEN, VISIBLE_HEIGHT,
 };
 use web_sys::CanvasRenderingContext2d;
 
@@ -20,6 +21,7 @@ pub fn render(
     game: &GameState,
     pps: f64,
     target_ghost: Option<(Placement, bool)>,
+    midgame_style: MidgameStyle,
 ) {
     // Background
     ctx.set_fill_style_str("#0b0f17");
@@ -68,17 +70,39 @@ pub fn render(
     }
 
     // Phase / Strategy label above playfield
-    let phase = game.phase_label();
-    let phase_color = if game.opener_tracker.completed {
-        "#4ade80"
-    } else if game.opener_tracker.active {
-        "#38bdf8"
+    let (phase_text, phase_color) = if game.opener_tracker.active {
+        (game.phase_label().to_string(), "#38bdf8")
+    } else if midgame_style != MidgameStyle::Off {
+        if game.opener_tracker.completed {
+            let opener_name = match game.opener_id {
+                OpenerId::Tki3 => "TKI-3",
+                OpenerId::Mko => "MKO",
+                OpenerId::Pco => "PCO",
+                OpenerId::None => "Opener",
+            };
+            (
+                format!("{opener_name} ✓ → {}", midgame_style.label()),
+                "#4ade80",
+            )
+        } else if game.opener_id != OpenerId::None {
+            (
+                format!("Off-Book → {}", midgame_style.label()),
+                "#f59e0b",
+            )
+        } else {
+            (midgame_style.label().to_string(), "#c084fc")
+        }
     } else {
-        "#94a3b8"
+        let color = if game.opener_tracker.completed {
+            "#4ade80"
+        } else {
+            "#94a3b8"
+        };
+        (game.phase_label().to_string(), color)
     };
     ctx.set_fill_style_str(phase_color);
     ctx.set_font("bold 13px ui-monospace, monospace");
-    let _ = ctx.fill_text(phase, BOARD_X + 2.0, 22.0);
+    let _ = ctx.fill_text(&phase_text, BOARD_X + 2.0, 22.0);
 
     // Strategy target ghost
     let mut should_hold_alert = false;
