@@ -1,6 +1,7 @@
 mod config;
 mod input;
 mod renderer;
+mod stats;
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
@@ -14,12 +15,117 @@ use tetra_core::{
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    CanvasRenderingContext2d, HtmlCanvasElement, HtmlElement, HtmlInputElement, HtmlSelectElement,
-    KeyboardEvent, MessageEvent, Worker, WorkerOptions, WorkerType,
+    CanvasRenderingContext2d, Document, HtmlCanvasElement, HtmlElement, HtmlInputElement,
+    HtmlSelectElement, KeyboardEvent, MessageEvent, Worker, WorkerOptions, WorkerType,
 };
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, KeyBinds, TrainingMode};
 use crate::input::InputState;
+use crate::renderer::FlashKind;
+use crate::stats::StatsStore;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BindAction {
+    Left,
+    Right,
+    SoftDrop,
+    HardDrop,
+    RotCw,
+    RotCcw,
+    Rot180,
+    Hold,
+    Undo,
+    Reset,
+}
+
+impl BindAction {
+    const ALL: [BindAction; 10] = [
+        BindAction::Left,
+        BindAction::Right,
+        BindAction::SoftDrop,
+        BindAction::HardDrop,
+        BindAction::RotCw,
+        BindAction::RotCcw,
+        BindAction::Rot180,
+        BindAction::Hold,
+        BindAction::Undo,
+        BindAction::Reset,
+    ];
+
+    const fn element_id(self) -> &'static str {
+        match self {
+            BindAction::Left => "bind-left",
+            BindAction::Right => "bind-right",
+            BindAction::SoftDrop => "bind-soft_drop",
+            BindAction::HardDrop => "bind-hard_drop",
+            BindAction::RotCw => "bind-rot_cw",
+            BindAction::RotCcw => "bind-rot_ccw",
+            BindAction::Rot180 => "bind-rot_180",
+            BindAction::Hold => "bind-hold",
+            BindAction::Undo => "bind-undo",
+            BindAction::Reset => "bind-reset",
+        }
+    }
+
+    fn get(self, b: &KeyBinds) -> &str {
+        match self {
+            BindAction::Left => &b.left,
+            BindAction::Right => &b.right,
+            BindAction::SoftDrop => &b.soft_drop,
+            BindAction::HardDrop => &b.hard_drop,
+            BindAction::RotCw => &b.rot_cw,
+            BindAction::RotCcw => &b.rot_ccw,
+            BindAction::Rot180 => &b.rot_180,
+            BindAction::Hold => &b.hold,
+            BindAction::Undo => &b.undo,
+            BindAction::Reset => &b.reset,
+        }
+    }
+
+    fn set(self, b: &mut KeyBinds, code: String) {
+        match self {
+            BindAction::Left => b.left = code,
+            BindAction::Right => b.right = code,
+            BindAction::SoftDrop => b.soft_drop = code,
+            BindAction::HardDrop => b.hard_drop = code,
+            BindAction::RotCw => b.rot_cw = code,
+            BindAction::RotCcw => b.rot_ccw = code,
+            BindAction::Rot180 => b.rot_180 = code,
+            BindAction::Hold => b.hold = code,
+            BindAction::Undo => b.undo = code,
+            BindAction::Reset => b.reset = code,
+        }
+    }
+}
+
+fn pretty_key(code: &str) -> String {
+    match code {
+        "ArrowLeft" => "←".into(),
+        "ArrowRight" => "→".into(),
+        "ArrowDown" => "↓".into(),
+        "ArrowUp" => "↑".into(),
+        "Space" => "Space".into(),
+        "Backspace" => "Bksp".into(),
+        "Escape" => "Esc".into(),
+        "Enter" => "Enter".into(),
+        "Tab" => "Tab".into(),
+        "ShiftLeft" => "LShift".into(),
+        "ShiftRight" => "RShift".into(),
+        "ControlLeft" => "LCtrl".into(),
+        "ControlRight" => "RCtrl".into(),
+        "AltLeft" => "LAlt".into(),
+        "AltRight" => "RAlt".into(),
+        other => {
+            if let Some(letter) = other.strip_prefix("Key") {
+                letter.into()
+            } else if let Some(digit) = other.strip_prefix("Digit") {
+                digit.into()
+            } else {
+                other.into()
+            }
+        }
+    }
+}
 
 fn piece_from_id(id: u8) -> Option<Piece> {
     Piece::ALL.get(id as usize).copied()
@@ -108,6 +214,8 @@ struct App {
     game: GameState,
     input: InputState,
     config: AppConfig,
+    stats: StatsStore,
+    document: Document,
     ctx: CanvasRenderingContext2d,
     last_time_ms: f64,
     start_time_ms: Option<f64>,
@@ -115,6 +223,11 @@ struct App {
     midgame_hint: Option<(Placement, bool)>,
     solve_req_id: u32,
     last_solve_sig: Option<u64>,
+    streak: u32,
+    reveal_hint_after_error: bool,
+    flash_kind: FlashKind,
+    flash_until_ms: f64,
+    listening_bind: Option<BindAction>,
 }
 
 impl App {
@@ -146,6 +259,79 @@ impl App {
     fn invalidate_solver(&mut self) {
         self.midgame_hint = None;
         self.last_solve_sig = None;
+    }
+
+    fn reset_feedback(&mut self) {
+        self.streak = 0;
+        self.reveal_hint_after_error = false;
+        self.flash_kind = FlashKind::None;
+        self.flash_until_ms = 0.0;
+    }
+
+    fn display_stat_target(&self) -> Option<(&'static str, &'static str, bool)> {
+        match self.config.opener_id {
+            OpenerId::Tki3 => Some(("tki3", "TKI-3", true)),
+            OpenerId::Mko => Some(("mko", "MKO", true)),
+            OpenerId::Pco => Some(("pco", "PCO", true)),
+            OpenerId::None => match self.config.midgame_style {
+                MidgameStyle::TSpinFreestyle => Some(("tspin", "T-Spin", false)),
+                MidgameStyle::Lst73 => Some(("lst", "LST (7-3)", false)),
+                MidgameStyle::Downstack => Some(("downstack", "Downstack", false)),
+                MidgameStyle::Off => None,
+            },
+        }
+    }
+
+    fn refresh_stats_ui(&self) {
+        let set_text = |id: &str, text: &str| {
+            if let Some(el) = self.document.get_element_by_id(id) {
+                el.set_text_content(Some(text));
+            }
+        };
+
+        let Some((key, label, is_opener)) = self.display_stat_target() else {
+            set_text("stat-strategy", "—");
+            set_text("stat-accuracy", "—");
+            set_text("stat-best-streak", "0");
+            if let Some(row) = self.document.get_element_by_id("stat-completions-row") {
+                let _ = row.class_list().add_1("hidden");
+            }
+            return;
+        };
+
+        let s = self.stats.get(key);
+        let pct_text = if s.attempts > 0 {
+            let pct = (s.hits as f64 / s.attempts as f64 * 100.0).round() as u32;
+            format!("{pct}% ({}/{})", s.hits, s.attempts)
+        } else {
+            "0% (0/0)".into()
+        };
+
+        set_text("stat-strategy", label);
+        set_text("stat-accuracy", &pct_text);
+        set_text("stat-best-streak", &s.best_streak.to_string());
+        if let Some(row) = self.document.get_element_by_id("stat-completions-row") {
+            if is_opener {
+                let _ = row.class_list().remove_1("hidden");
+                set_text("stat-completions", &s.completions.to_string());
+            } else {
+                let _ = row.class_list().add_1("hidden");
+            }
+        }
+    }
+
+    fn refresh_bind_buttons(&self) {
+        for action in BindAction::ALL {
+            if let Some(btn) = self.document.get_element_by_id(action.element_id()) {
+                if self.listening_bind == Some(action) {
+                    btn.set_text_content(Some("..."));
+                    let _ = btn.class_list().add_1("listening");
+                } else {
+                    btn.set_text_content(Some(&pretty_key(action.get(&self.config.binds))));
+                    let _ = btn.class_list().remove_1("listening");
+                }
+            }
+        }
     }
 
     fn dispatch_solve(&mut self) {
@@ -247,6 +433,7 @@ pub fn start() -> Result<(), JsValue> {
         .dyn_into()?;
 
     let config = AppConfig::load();
+    let stats = StatsStore::load();
     sync_inputs_from_config(&document, &config);
 
     let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
@@ -256,6 +443,8 @@ pub fn start() -> Result<(), JsValue> {
         game: initial_game,
         input: InputState::default(),
         config,
+        stats,
+        document: document.clone(),
         ctx,
         last_time_ms: now,
         start_time_ms: None,
@@ -263,7 +452,18 @@ pub fn start() -> Result<(), JsValue> {
         midgame_hint: None,
         solve_req_id: 0,
         last_solve_sig: None,
+        streak: 0,
+        reveal_hint_after_error: false,
+        flash_kind: FlashKind::None,
+        flash_until_ms: 0.0,
+        listening_bind: None,
     }));
+
+    {
+        let st = app.borrow();
+        st.refresh_stats_ui();
+        st.refresh_bind_buttons();
+    }
 
     let worker = spawn_worker(&app);
     app.borrow_mut().worker = worker;
@@ -273,8 +473,23 @@ pub fn start() -> Result<(), JsValue> {
         let app_down = Rc::clone(&app);
         let perf = window.performance();
         let on_keydown = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+            let mut st = app_down.borrow_mut();
+
+            // Keybind remapping capture mode
+            if let Some(action) = st.listening_bind {
+                e.prevent_default();
+                let code = e.code();
+                if code != "Escape" {
+                    action.set(&mut st.config.binds, code);
+                    st.config.save();
+                }
+                st.listening_bind = None;
+                st.refresh_bind_buttons();
+                return;
+            }
+
             // Don't hijack typing in number inputs
-            if let Some(target) = e.target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
+            if let Some(target) = e.target().and_then(|t| t.dyn_into::<HtmlElement>().ok()) {
                 let tag = target.tag_name();
                 if tag == "INPUT" || tag == "SELECT" || tag == "TEXTAREA" {
                     return;
@@ -284,11 +499,108 @@ pub fn start() -> Result<(), JsValue> {
                 e.prevent_default();
                 return;
             }
-            let mut st = app_down.borrow_mut();
+
             let prev_pieces = st.game.pieces_placed;
             let code = e.code();
             let seed = App::seed_now();
             let cfg = st.config.clone();
+
+            // Hard drop evaluation (unified Opener + Mid-game + Strict mode)
+            if code == cfg.binds.hard_drop {
+                e.prevent_default();
+                let now_ms = perf.as_ref().map(|p| p.now()).unwrap_or(0.0);
+                let opener_hint = st.game.current_hint().map(|h| (h.target, h.should_hold));
+                let is_opener_target = opener_hint.is_some();
+                let active_target = opener_hint.or_else(|| {
+                    if !st.game.game_over && st.config.midgame_style != MidgameStyle::Off {
+                        st.midgame_hint
+                    } else {
+                        None
+                    }
+                });
+                let stat_key = if is_opener_target {
+                    match st.config.opener_id {
+                        OpenerId::None => None,
+                        id => Some(id.as_str()),
+                    }
+                } else {
+                    match st.config.midgame_style {
+                        MidgameStyle::Off => None,
+                        style => Some(style.as_str()),
+                    }
+                };
+
+                if let Some((target, should_hold)) = active_target {
+                    let drop_y = st.game.ghost_y();
+                    let intended = Placement::new(
+                        st.game.active.piece,
+                        st.game.active.rot,
+                        st.game.active.x,
+                        drop_y,
+                    );
+                    let is_hit = !should_hold
+                        && target.piece == intended.piece
+                        && target.same_cells(intended);
+
+                    if !is_hit && cfg.strict_mode {
+                        st.flash_kind = FlashKind::Miss;
+                        st.flash_until_ms = now_ms + 220.0;
+                        st.streak = 0;
+                        st.reveal_hint_after_error = true;
+                        if let Some(key) = stat_key {
+                            st.stats.record_miss(key);
+                        }
+                        st.refresh_stats_ui();
+                        return;
+                    }
+
+                    let was_completed = st.game.opener_tracker.completed;
+                    let App {
+                        ref mut input,
+                        ref mut game,
+                        ..
+                    } = *st;
+                    input.on_key_down(&code, &cfg, game, seed);
+                    if st.start_time_ms.is_none() && st.game.pieces_placed > prev_pieces {
+                        st.start_time_ms = Some(now_ms);
+                    }
+
+                    if is_hit {
+                        st.streak = st.streak.saturating_add(1);
+                        st.reveal_hint_after_error = false;
+                        st.flash_kind = FlashKind::Hit;
+                        st.flash_until_ms = now_ms + 120.0;
+                        if let Some(key) = stat_key {
+                            let streak = st.streak;
+                            st.stats.record_hit(key, streak);
+                            if !was_completed && st.game.opener_tracker.completed {
+                                st.stats.record_completion(key);
+                            }
+                        }
+                    } else {
+                        st.streak = 0;
+                        st.reveal_hint_after_error = true;
+                        st.flash_kind = FlashKind::Miss;
+                        st.flash_until_ms = now_ms + 220.0;
+                        if let Some(key) = stat_key {
+                            st.stats.record_miss(key);
+                        }
+                    }
+                    st.refresh_stats_ui();
+                } else {
+                    let App {
+                        ref mut input,
+                        ref mut game,
+                        ..
+                    } = *st;
+                    input.on_key_down(&code, &cfg, game, seed);
+                    if st.start_time_ms.is_none() && st.game.pieces_placed > prev_pieces {
+                        st.start_time_ms = Some(now_ms);
+                    }
+                }
+                return;
+            }
+
             let App {
                 ref mut input,
                 ref mut game,
@@ -299,6 +611,8 @@ pub fn start() -> Result<(), JsValue> {
                 if code == cfg.binds.reset {
                     st.start_time_ms = None;
                     st.invalidate_solver();
+                    st.reset_feedback();
+                    st.refresh_stats_ui();
                 } else if st.start_time_ms.is_none() && st.game.pieces_placed > prev_pieces {
                     st.start_time_ms = perf.as_ref().map(|p| p.now());
                 }
@@ -319,7 +633,7 @@ pub fn start() -> Result<(), JsValue> {
         on_keyup.forget();
     }
 
-    // Handling & strategy UI controls
+    // Handling, strategy, stats & keybind UI controls
     wire_handling_controls(&document, &app)?;
 
     // Main animation loop
@@ -343,7 +657,7 @@ pub fn start() -> Result<(), JsValue> {
             input.step(dt, &handling, game);
 
             let midgame_style = st.config.midgame_style;
-            let hint = if let Some(opener_hint) = st.game.current_hint() {
+            let active_target = if let Some(opener_hint) = st.game.current_hint() {
                 // Opener takes immediate priority; clear any stale mid-game hint
                 if st.midgame_hint.is_some() || st.last_solve_sig.is_some() {
                     st.invalidate_solver();
@@ -359,8 +673,34 @@ pub fn start() -> Result<(), JsValue> {
                 None
             };
 
+            let visible_hint = match st.config.training_mode {
+                TrainingMode::Guided => active_target,
+                TrainingMode::HintOnError => {
+                    if st.reveal_hint_after_error {
+                        active_target
+                    } else {
+                        None
+                    }
+                }
+                TrainingMode::Test => None,
+            };
+
+            let flash = if now_ms < st.flash_until_ms {
+                st.flash_kind
+            } else {
+                FlashKind::None
+            };
+
             let pps = st.pps(now_ms);
-            renderer::render(&st.ctx, &st.game, pps, hint, midgame_style);
+            renderer::render(
+                &st.ctx,
+                &st.game,
+                pps,
+                visible_hint,
+                midgame_style,
+                st.streak,
+                flash,
+            );
         }
         let _ = win_loop.request_animation_frame(
             raf_cb.borrow().as_ref().unwrap().as_ref().unchecked_ref(),
@@ -379,7 +719,7 @@ pub fn start() -> Result<(), JsValue> {
     Ok(())
 }
 
-fn sync_inputs_from_config(doc: &web_sys::Document, cfg: &AppConfig) {
+fn sync_inputs_from_config(doc: &Document, cfg: &AppConfig) {
     if let Some(el) = doc
         .get_element_by_id("das-input")
         .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
@@ -422,9 +762,21 @@ fn sync_inputs_from_config(doc: &web_sys::Document, cfg: &AppConfig) {
     {
         el.set_value(cfg.midgame_style.as_str());
     }
+    if let Some(el) = doc
+        .get_element_by_id("training-mode-select")
+        .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        el.set_value(cfg.training_mode.as_str());
+    }
+    if let Some(el) = doc
+        .get_element_by_id("strict-toggle")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        el.set_checked(cfg.strict_mode);
+    }
 }
 
-fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Result<(), JsValue> {
+fn wire_handling_controls(doc: &Document, app: &Rc<RefCell<App>>) -> Result<(), JsValue> {
     if let Some(el) = doc
         .get_element_by_id("strategy-select")
         .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
@@ -441,7 +793,11 @@ fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Re
             st.input.reset_timers();
             st.start_time_ms = None;
             st.invalidate_solver();
-            let _ = el_c.dyn_ref::<HtmlElement>().map(|h| h.blur());
+            st.reset_feedback();
+            st.refresh_stats_ui();
+            if let Some(h) = el_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
         });
         el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
         cb.forget();
@@ -463,7 +819,10 @@ fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Re
             st.input.reset_timers();
             st.start_time_ms = None;
             st.invalidate_solver();
-            let _ = el_c.dyn_ref::<HtmlElement>().map(|h| h.blur());
+            st.reset_feedback();
+            if let Some(h) = el_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
         });
         el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
         cb.forget();
@@ -481,7 +840,48 @@ fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Re
             st.config.midgame_style = style;
             st.config.save();
             st.invalidate_solver();
-            let _ = el_c.dyn_ref::<HtmlElement>().map(|h| h.blur());
+            st.refresh_stats_ui();
+            if let Some(h) = el_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
+        });
+        el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    if let Some(el) = doc
+        .get_element_by_id("training-mode-select")
+        .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        let app_c = Rc::clone(app);
+        let el_c = el.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mode = TrainingMode::parse(&el_c.value());
+            let mut st = app_c.borrow_mut();
+            st.config.training_mode = mode;
+            st.reveal_hint_after_error = false;
+            st.config.save();
+            if let Some(h) = el_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
+        });
+        el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    if let Some(el) = doc
+        .get_element_by_id("strict-toggle")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+    {
+        let app_c = Rc::clone(app);
+        let el_c = el.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mut st = app_c.borrow_mut();
+            st.config.strict_mode = el_c.checked();
+            st.config.save();
+            if let Some(h) = el_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
         });
         el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
         cb.forget();
@@ -521,6 +921,9 @@ fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Re
             let mut st = app_c.borrow_mut();
             st.config.handling.gravity_enabled = el_c.checked();
             st.config.save();
+            if let Some(h) = el_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
         });
         el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
         cb.forget();
@@ -528,12 +931,18 @@ fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Re
 
     if let Some(btn) = doc.get_element_by_id("btn-reset") {
         let app_c = Rc::clone(app);
+        let btn_c = btn.clone();
         let cb = Closure::<dyn FnMut()>::new(move || {
             let mut st = app_c.borrow_mut();
             st.game.reset(App::seed_now());
             st.input.reset_timers();
             st.start_time_ms = None;
             st.invalidate_solver();
+            st.reset_feedback();
+            st.refresh_stats_ui();
+            if let Some(h) = btn_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
         });
         btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
         cb.forget();
@@ -541,10 +950,65 @@ fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Re
 
     if let Some(btn) = doc.get_element_by_id("btn-undo") {
         let app_c = Rc::clone(app);
+        let btn_c = btn.clone();
         let cb = Closure::<dyn FnMut()>::new(move || {
             let mut st = app_c.borrow_mut();
             st.game.undo();
             st.invalidate_solver();
+            if let Some(h) = btn_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
+        });
+        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    if let Some(btn) = doc.get_element_by_id("btn-reset-stats") {
+        let app_c = Rc::clone(app);
+        let btn_c = btn.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mut st = app_c.borrow_mut();
+            st.stats.reset_all();
+            st.streak = 0;
+            st.refresh_stats_ui();
+            if let Some(h) = btn_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
+        });
+        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    // Keybind remapping buttons
+    for action in BindAction::ALL {
+        if let Some(btn) = doc.get_element_by_id(action.element_id()) {
+            let app_c = Rc::clone(app);
+            let btn_c = btn.clone();
+            let cb = Closure::<dyn FnMut()>::new(move || {
+                let mut st = app_c.borrow_mut();
+                st.listening_bind = Some(action);
+                st.refresh_bind_buttons();
+                if let Some(h) = btn_c.dyn_ref::<HtmlElement>() {
+                    let _ = h.blur();
+                }
+            });
+            btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
+            cb.forget();
+        }
+    }
+
+    if let Some(btn) = doc.get_element_by_id("btn-default-binds") {
+        let app_c = Rc::clone(app);
+        let btn_c = btn.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let mut st = app_c.borrow_mut();
+            st.config.binds = KeyBinds::default();
+            st.config.save();
+            st.listening_bind = None;
+            st.refresh_bind_buttons();
+            if let Some(h) = btn_c.dyn_ref::<HtmlElement>() {
+                let _ = h.blur();
+            }
         });
         btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
         cb.forget();

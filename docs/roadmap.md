@@ -30,9 +30,9 @@
 ## Fase 4 — Modos de Treino, Métricas & Deploy
 > **Objetivo:** polir experiência de estudo e publicar build estático otimizado na VPS.
 
-- [ ] Implementar modos de treino: Guiado, Dica ao errar, Prova e toggle de Modo Estrito
-- [ ] Adicionar HUD enxuto (acerto %, streak, PPS, fase atual) + histórico local por estratégia
-- [ ] Tela/modal de configuração de keybinds e handling (DAS/ARR/SDF)
-- [ ] Pipeline de build otimizado (`lto = true`, `wasm-opt -Oz`) e instruções de deploy estático (Nginx/Caddy)
+- [x] Implementar modos de treino: Guiado, Dica ao errar, Prova e toggle de Modo Estrito
+- [x] Adicionar HUD enxuto (acerto %, streak, PPS, fase atual) + histórico local por estratégia
+- [x] Tela/modal de configuração de keybinds e handling (DAS/ARR/SDF)
+- [x] Pipeline de build otimizado (`lto = true`, `wasm-opt -Oz`) e instruções de deploy estático (Nginx/Caddy)
 
 Ver também: [Arquitetura](./architecture.md) | [Estratégias & Solver](./strategies.md)

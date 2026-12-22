@@ -57,6 +57,31 @@ impl Default for KeyBinds {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrainingMode {
+    Guided,      // Ghost alvo sempre visível (padrão)
+    HintOnError, // Ghost oculto até errar uma peça (reaparece até acertar novamente)
+    Test,        // Ghost e alerta HOLD sempre ocultos (mede memória muscular pura)
+}
+
+impl TrainingMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TrainingMode::Guided => "guided",
+            TrainingMode::HintOnError => "hint_on_error",
+            TrainingMode::Test => "test",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "hint_on_error" => TrainingMode::HintOnError,
+            "test" => TrainingMode::Test,
+            _ => TrainingMode::Guided,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub handling: HandlingConfig,
@@ -64,6 +89,8 @@ pub struct AppConfig {
     pub opener_id: OpenerId,
     pub bag_mode: BagMode,
     pub midgame_style: MidgameStyle,
+    pub training_mode: TrainingMode,
+    pub strict_mode: bool,
 }
 
 impl Default for AppConfig {
@@ -74,6 +101,8 @@ impl Default for AppConfig {
             opener_id: OpenerId::Tki3,
             bag_mode: BagMode::ValidForOpener,
             midgame_style: MidgameStyle::TSpinFreestyle,
+            training_mode: TrainingMode::Guided,
+            strict_mode: false,
         }
     }
 }
@@ -112,6 +141,8 @@ impl AppConfig {
                 "opener_id" => cfg.opener_id = OpenerId::from_str(v),
                 "bag_mode" => cfg.bag_mode = BagMode::from_str(v),
                 "midgame_style" => cfg.midgame_style = MidgameStyle::parse(v),
+                "training_mode" => cfg.training_mode = TrainingMode::parse(v),
+                "strict_mode" => cfg.strict_mode = v == "1",
                 "left" => cfg.binds.left = v.into(),
                 "right" => cfg.binds.right = v.into(),
                 "soft_drop" => cfg.binds.soft_drop = v.into(),
@@ -133,7 +164,7 @@ impl AppConfig {
             return;
         };
         let data = format!(
-            "das_ms={}\narr_ms={}\nsdf={}\ngravity={}\nopener_id={}\nbag_mode={}\nmidgame_style={}\nleft={}\nright={}\nsoft_drop={}\nhard_drop={}\nrot_cw={}\nrot_ccw={}\nrot_180={}\nhold={}\nundo={}\nreset={}",
+            "das_ms={}\narr_ms={}\nsdf={}\ngravity={}\nopener_id={}\nbag_mode={}\nmidgame_style={}\ntraining_mode={}\nstrict_mode={}\nleft={}\nright={}\nsoft_drop={}\nhard_drop={}\nrot_cw={}\nrot_ccw={}\nrot_180={}\nhold={}\nundo={}\nreset={}",
             self.handling.das_ms,
             self.handling.arr_ms,
             self.handling.sdf,
@@ -141,6 +172,8 @@ impl AppConfig {
             self.opener_id.as_str(),
             self.bag_mode.as_str(),
             self.midgame_style.as_str(),
+            self.training_mode.as_str(),
+            if self.strict_mode { "1" } else { "0" },
             self.binds.left,
             self.binds.right,
             self.binds.soft_drop,
