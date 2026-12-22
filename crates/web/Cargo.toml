@@ -32,4 +32,12 @@ web-sys = { version = "0.3", features = [
     "WorkerOptions",
     "WorkerType",
     "MessageEvent",
+    "CssStyleDeclaration",
+    "AudioContext",
+    "OscillatorNode",
+    "OscillatorType",
+    "GainNode",
+    "AudioParam",
+    "AudioDestinationNode",
+    "AudioNode",
 ] }

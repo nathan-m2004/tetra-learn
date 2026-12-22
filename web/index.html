@@ -7,121 +7,262 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <main class="layout">
-    <section class="stage">
-      <header class="topbar">
-        <h1>tetra-learn</h1>
-        <span class="badge">RUST + WASM</span>
-      </header>
-      <canvas id="game-canvas"></canvas>
-    </section>
-
-    <aside class="sidebar">
-      <div class="card">
-        <h2>Estratégia</h2>
-        <label class="field">
-          <span>Opener</span>
-          <select id="strategy-select">
-            <option value="none">Livre (Sem Opener)</option>
-            <option value="tki3" selected>TKI-3</option>
-            <option value="mko">MKO</option>
-            <option value="pco">PCO</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>7-Bag</span>
-          <select id="bag-mode-select">
-            <option value="valid" selected>Bag Válida</option>
-            <option value="random">100% Aleatório</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Mid-game</span>
-          <select id="midgame-select">
-            <option value="tspin" selected>T-Spin / Freestyle</option>
-            <option value="lst">LST (7-3)</option>
-            <option value="downstack">Downstack</option>
-            <option value="off">Desligado</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Treino</span>
-          <select id="training-mode-select">
-            <option value="guided" selected>Guiado (Ghost)</option>
-            <option value="hint_on_error">Dica ao errar</option>
-            <option value="test">Prova (Sem Ghost)</option>
-          </select>
-        </label>
-        <label class="toggle">
-          <input id="strict-toggle" type="checkbox" />
-          <span>Modo Estrito</span>
-        </label>
-      </div>
-
-      <div class="card stats-card">
-        <div class="card-header">
-          <h2>Progresso (Local)</h2>
-          <span id="stat-strategy" class="stat-tag">TKI-3</span>
-        </div>
-        <div class="stat-row">
-          <span>Acerto</span>
-          <strong id="stat-accuracy">0% (0/0)</strong>
-        </div>
-        <div class="stat-row">
-          <span>Melhor Streak</span>
-          <strong id="stat-best-streak">0</strong>
-        </div>
-        <div class="stat-row" id="stat-completions-row">
-          <span>Completions</span>
-          <strong id="stat-completions">0</strong>
-        </div>
-        <button id="btn-reset-stats" class="full-btn" type="button">Zerar Stats</button>
-      </div>
-
-      <div class="card">
-        <h2>Handling</h2>
-        <label class="field">
-          <span>DAS (ms)</span>
-          <input id="das-input" type="number" min="0" max="500" step="1" value="133" />
-        </label>
-        <label class="field">
-          <span>ARR (ms, 0 = ∞)</span>
-          <input id="arr-input" type="number" min="0" max="200" step="1" value="10" />
-        </label>
-        <label class="field">
-          <span>SDF (0 = ∞)</span>
-          <input id="sdf-input" type="number" min="0" max="60" step="1" value="0" />
-        </label>
-        <label class="toggle">
-          <input id="gravity-toggle" type="checkbox" />
-          <span>Gravidade ligada</span>
-        </label>
-        <div class="actions">
-          <button id="btn-undo" type="button">Undo</button>
-          <button id="btn-reset" type="button">Reset</button>
-        </div>
-      </div>
-
-      <div class="card controls">
-        <div class="card-header">
-          <h2>Controles</h2>
-          <button id="btn-default-binds" class="mini-btn" type="button">Padrão</button>
-        </div>
-        <div class="binds-grid">
-          <span>Esquerda</span><button id="bind-left" class="bind-btn" type="button">←</button>
-          <span>Direita</span><button id="bind-right" class="bind-btn" type="button">→</button>
-          <span>Soft Drop</span><button id="bind-soft_drop" class="bind-btn" type="button">↓</button>
-          <span>Hard Drop</span><button id="bind-hard_drop" class="bind-btn" type="button">Space</button>
-          <span>Girar CW</span><button id="bind-rot_cw" class="bind-btn" type="button">↑</button>
-          <span>Girar CCW</span><button id="bind-rot_ccw" class="bind-btn" type="button">Z</button>
-          <span>Girar 180°</span><button id="bind-rot_180" class="bind-btn" type="button">A</button>
-          <span>Hold</span><button id="bind-hold" class="bind-btn" type="button">C</button>
-          <span>Undo</span><button id="bind-undo" class="bind-btn" type="button">Bksp</button>
-          <span>Reset</span><button id="bind-reset" class="bind-btn" type="button">R</button>
-        </div>
-      </div>
-    </aside>
+  <main class="stage">
+    <canvas id="game-canvas"></canvas>
   </main>
+
+  <button id="btn-menu" class="menu-pill" type="button" aria-label="Abrir Menu">
+    ⚙ Menu <span class="kbd">Esc</span>
+  </button>
+
+  <div id="menu-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="menu-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card">
+      <header class="modal-header">
+        <div class="modal-title-group">
+          <h1 id="modal-title">tetra-learn</h1>
+          <span class="badge">v1.1</span>
+        </div>
+        <button id="btn-menu-close" class="close-btn" type="button" aria-label="Fechar Menu">✕</button>
+      </header>
+
+      <nav class="tab-bar" role="tablist">
+        <button class="tab-btn active" type="button" role="tab" data-tab="strategy">Estratégia</button>
+        <button class="tab-btn" type="button" role="tab" data-tab="handling">Handling</button>
+        <button class="tab-btn" type="button" role="tab" data-tab="controls">Controles</button>
+        <button class="tab-btn" type="button" role="tab" data-tab="appearance">Aparência</button>
+        <button class="tab-btn" type="button" role="tab" data-tab="progress">Progresso</button>
+      </nav>
+
+      <div class="tab-content">
+        <section id="tab-strategy" class="tab-panel active" role="tabpanel">
+          <div class="section-group">
+            <label class="field">
+              <span>Opener</span>
+              <select id="strategy-select">
+                <option value="none">Livre (Sem Opener)</option>
+                <option value="tki3" selected>TKI-3</option>
+                <option value="mko">MKO</option>
+                <option value="pco">PCO</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>7-Bag</span>
+              <select id="bag-mode-select">
+                <option value="valid" selected>Bag Válida</option>
+                <option value="random">100% Aleatório</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Mid-game</span>
+              <select id="midgame-select">
+                <option value="tspin" selected>T-Spin / Freestyle</option>
+                <option value="lst">LST (7-3)</option>
+                <option value="downstack">Downstack</option>
+                <option value="off">Desligado</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Treino</span>
+              <select id="training-mode-select">
+                <option value="guided" selected>Guiado (Ghost)</option>
+                <option value="hint_on_error">Dica ao errar</option>
+                <option value="test">Prova (Sem Ghost)</option>
+              </select>
+            </label>
+            <label class="toggle">
+              <input id="strict-toggle" type="checkbox" />
+              <span>Modo Estrito</span>
+            </label>
+          </div>
+          <div class="actions">
+            <button id="btn-undo" type="button">Undo</button>
+            <button id="btn-reset" type="button">Reset</button>
+          </div>
+        </section>
+
+        <section id="tab-handling" class="tab-panel" role="tabpanel">
+          <div class="section-group">
+            <h2 class="section-title">Presets</h2>
+            <div class="preset-row">
+              <button id="preset-tetrio" class="preset-btn" type="button">TETR.IO Padrão</button>
+              <button id="preset-jstris" class="preset-btn" type="button">Jstris Rápido</button>
+              <button id="preset-zero-arr" class="preset-btn" type="button">0 ARR Instantâneo</button>
+            </div>
+          </div>
+          <div class="section-group">
+            <h2 class="section-title">Ajuste Fino</h2>
+            <label class="field">
+              <span>DAS (ms)</span>
+              <input id="das-input" type="number" min="0" max="500" step="1" value="133" />
+            </label>
+            <label class="field">
+              <span>ARR (ms, 0 = ∞)</span>
+              <input id="arr-input" type="number" min="0" max="200" step="1" value="10" />
+            </label>
+            <label class="field">
+              <span>SDF (0 = ∞)</span>
+              <input id="sdf-input" type="number" min="0" max="60" step="1" value="0" />
+            </label>
+            <label class="toggle">
+              <input id="gravity-toggle" type="checkbox" />
+              <span>Gravidade ligada</span>
+            </label>
+          </div>
+        </section>
+
+        <section id="tab-controls" class="tab-panel" role="tabpanel">
+          <div class="panel-header">
+            <h2 class="section-title">Teclas de Jogo</h2>
+            <button id="btn-default-binds" class="mini-btn" type="button">Restaurar Padrão</button>
+          </div>
+          <div class="binds-grid">
+            <span>Esquerda</span><button id="bind-left" class="bind-btn" type="button">←</button>
+            <span>Direita</span><button id="bind-right" class="bind-btn" type="button">→</button>
+            <span>Soft Drop</span><button id="bind-soft_drop" class="bind-btn" type="button">↓</button>
+            <span>Hard Drop</span><button id="bind-hard_drop" class="bind-btn" type="button">Space</button>
+            <span>Girar CW</span><button id="bind-rot_cw" class="bind-btn" type="button">↑</button>
+            <span>Girar CCW</span><button id="bind-rot_ccw" class="bind-btn" type="button">Z</button>
+            <span>Girar 180°</span><button id="bind-rot_180" class="bind-btn" type="button">A</button>
+            <span>Hold</span><button id="bind-hold" class="bind-btn" type="button">C</button>
+            <span>Undo</span><button id="bind-undo" class="bind-btn" type="button">Bksp</button>
+            <span>Reset</span><button id="bind-reset" class="bind-btn" type="button">R</button>
+          </div>
+        </section>
+
+        <section id="tab-appearance" class="tab-panel" role="tabpanel">
+          <div class="section-group">
+            <h2 class="section-title">Visual</h2>
+            <label class="field">
+              <span>Tema</span>
+              <select id="theme-select">
+                <option value="midnight" selected>Midnight</option>
+                <option value="oled">OLED Black</option>
+                <option value="nord">Nord</option>
+                <option value="dracula">Dracula</option>
+                <option value="light">Light</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Skin dos Blocos</span>
+              <select id="skin-select">
+                <option value="bevel" selected>Bevel</option>
+                <option value="flat">Flat</option>
+                <option value="neon">Neon</option>
+                <option value="glossy">Glossy</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Paleta das Peças</span>
+              <select id="palette-select">
+                <option value="guideline" selected>Guideline</option>
+                <option value="pastel">Pastel</option>
+                <option value="high_contrast">Alto Contraste</option>
+                <option value="mono">Monocromático</option>
+              </select>
+            </label>
+            <label class="range-field">
+              <span>Opacidade do Grid</span>
+              <div class="range-control">
+                <input id="grid-opacity-input" type="range" min="0" max="100" step="1" value="35" />
+                <span id="grid-opacity-value" class="range-value">35%</span>
+              </div>
+            </label>
+            <label class="range-field">
+              <span>Opacidade Target Ghost</span>
+              <div class="range-control">
+                <input id="ghost-opacity-input" type="range" min="10" max="80" step="1" value="24" />
+                <span id="ghost-opacity-value" class="range-value">24%</span>
+              </div>
+            </label>
+            <label class="range-field">
+              <span>Zoom do Tabuleiro</span>
+              <div class="range-control">
+                <input id="board-scale-input" type="range" min="75" max="150" step="5" value="100" />
+                <span id="board-scale-value" class="range-value">100%</span>
+              </div>
+            </label>
+            <label class="range-field">
+              <span>Peças no Next</span>
+              <div class="range-control">
+                <input id="next-count-input" type="range" min="1" max="5" step="1" value="5" />
+                <span id="next-count-value" class="range-value">5</span>
+              </div>
+            </label>
+            <label class="toggle">
+              <input id="zen-toggle" type="checkbox" />
+              <span>Modo Zen (ocultar métricas laterais)</span>
+            </label>
+          </div>
+
+          <div class="section-group">
+            <h2 class="section-title">Áudio (SFX)</h2>
+            <label class="toggle">
+              <input id="sfx-toggle" type="checkbox" checked />
+              <span>Efeitos Sonoros</span>
+            </label>
+            <label class="range-field">
+              <span>Volume</span>
+              <div class="range-control">
+                <input id="sfx-volume-input" type="range" min="0" max="100" step="1" value="45" />
+                <span id="sfx-volume-value" class="range-value">45%</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="section-group">
+            <h2 class="section-title">Exportar / Importar Config</h2>
+            <div class="io-row">
+              <input id="config-io-input" type="text" placeholder="Cole a string de config aqui..." />
+              <button id="btn-export-config" type="button">Copiar</button>
+              <button id="btn-import-config" type="button">Aplicar</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-progress" class="tab-panel" role="tabpanel">
+          <div class="section-group current-stats">
+            <div class="panel-header">
+              <h2 class="section-title">Estratégia Atual</h2>
+              <span id="stat-strategy" class="stat-tag">TKI-3</span>
+            </div>
+            <div class="stat-row">
+              <span>Acerto</span>
+              <strong id="stat-accuracy">0% (0/0)</strong>
+            </div>
+            <div class="stat-row">
+              <span>Melhor Streak</span>
+              <strong id="stat-best-streak">0</strong>
+            </div>
+            <div class="stat-row" id="stat-completions-row">
+              <span>Completions</span>
+              <strong id="stat-completions">0</strong>
+            </div>
+          </div>
+
+          <div class="section-group">
+            <h2 class="section-title">Todas as Estratégias</h2>
+            <div class="table-wrap">
+              <table class="progress-table">
+                <thead>
+                  <tr>
+                    <th>Estratégia</th>
+                    <th>Acertos</th>
+                    <th>%</th>
+                    <th>Streak</th>
+                    <th>Comp.</th>
+                  </tr>
+                </thead>
+                <tbody id="progress-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <button id="btn-reset-stats" class="full-btn danger-btn" type="button">Zerar Stats</button>
+        </section>
+      </div>
+    </div>
+  </div>
 
   <script type="module">
     import init from "./pkg/tetra_web.js";
