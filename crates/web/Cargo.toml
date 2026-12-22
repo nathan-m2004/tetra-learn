@@ -27,4 +27,8 @@ web-sys = { version = "0.3", features = [
     "HtmlSelectElement",
     "Event",
     "EventTarget",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+    "MessageEvent",
 ] }

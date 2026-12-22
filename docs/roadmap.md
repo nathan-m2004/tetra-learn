@@ -22,10 +22,10 @@
 ## Fase 3 — Solver Mid-game em Web Worker
 > **Objetivo:** sugestões rápidas e precisas de mid-game sem travar os 60–144fps.
 
-- [ ] Implementar move generator com reachability (suporte a tucks e spins)
-- [ ] Implementar beam search com avaliação heurística em bitboard
-- [ ] Criar perfis heurísticos: **T-Spin/Freestyle**, **LST 7-3** e **Downstack**
-- [ ] Conectar solver ao Web Worker WASM + transição automática Opener → Mid-game
+- [x] Implementar move generator com reachability (suporte a tucks e spins)
+- [x] Implementar beam search com avaliação heurística em bitboard
+- [x] Criar perfis heurísticos: **T-Spin/Freestyle**, **LST 7-3** e **Downstack**
+- [x] Conectar solver ao Web Worker WASM + transição automática Opener → Mid-game
 
 ## Fase 4 — Modos de Treino, Métricas & Deploy
 > **Objetivo:** polir experiência de estudo e publicar build estático otimizado na VPS.
