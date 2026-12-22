@@ -13,11 +13,11 @@
 ## Fase 2 — Openers (TKI-3, MKO, PCO)
 > **Objetivo:** treinar openers com target ghost exato, espelhamento e alerta de `HOLD`.
 
-- [ ] Definir schema/trait declarativo de openers em `crates/core/src/openers/`
-- [ ] Implementar **TKI-3** (Flat / Castle / Fonzie), **MKO** e **PCO**
-- [ ] Implementar suporte a espelhamento automático e recomendação de `HOLD`
-- [ ] Implementar gerador de 7-bag filtrado (bags válidas) + toggle de 7-bag 100% aleatório
-- [ ] Renderizar target ghost distinto do drop ghost + indicador visual de `HOLD`
+- [x] Definir schema/trait declarativo de openers em `crates/core/src/openers/`
+- [x] Implementar **TKI-3** (Flat / Castle / Fonzie), **MKO** e **PCO**
+- [x] Implementar suporte a espelhamento automático e recomendação de `HOLD`
+- [x] Implementar gerador de 7-bag filtrado (bags válidas) + toggle de 7-bag 100% aleatório
+- [x] Renderizar target ghost distinto do drop ghost + indicador visual de `HOLD`
 
 ## Fase 3 — Solver Mid-game em Web Worker
 > **Objetivo:** sugestões rápidas e precisas de mid-game sem travar os 60–144fps.

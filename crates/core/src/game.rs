@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use crate::bag::BagGenerator;
 use crate::board::{Board, TSpinKind};
+use crate::openers::{BagMode, LockOutcome, OpenerHint, OpenerId, OpenerTracker};
 use crate::piece::{Piece, Placement, Rotation};
 use crate::srs::{kick_table, RotateDir};
 
@@ -65,6 +66,9 @@ struct GameSnapshot {
     lines_cleared: u32,
     game_over: bool,
     last_clear: Option<ClearInfo>,
+    opener_tracker: OpenerTracker,
+    opener_hits: u32,
+    opener_attempts: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -81,18 +85,40 @@ pub struct GameState {
     pub lines_cleared: u32,
     pub game_over: bool,
     pub last_clear: Option<ClearInfo>,
+    pub opener_id: OpenerId,
+    pub bag_mode: BagMode,
+    pub opener_tracker: OpenerTracker,
+    pub opener_hits: u32,
+    pub opener_attempts: u32,
     undo_stack: Vec<GameSnapshot>,
 }
 
 impl GameState {
     pub fn new(seed: u64) -> Self {
+        Self::new_with_strategy(seed, OpenerId::None, BagMode::ValidForOpener)
+    }
+
+    pub fn new_with_strategy(seed: u64, opener_id: OpenerId, bag_mode: BagMode) -> Self {
         let mut bag = BagGenerator::new(seed);
-        let mut queue = VecDeque::with_capacity(NEXT_QUEUE_LEN + 2);
-        for _ in 0..=NEXT_QUEUE_LEN {
-            queue.push_back(bag.next_piece());
+        let first_bag = match (opener_id, bag_mode) {
+            (OpenerId::None, _) | (_, BagMode::Random) => bag.next_bag(),
+            (id, BagMode::ValidForOpener) => {
+                bag.next_bag_matching(|b| OpenerTracker::is_bag_valid(id, b))
+            }
+        };
+
+        let mut queue = VecDeque::with_capacity(NEXT_QUEUE_LEN + 8);
+        for &p in &first_bag {
+            queue.push_back(p);
         }
+        // Pre-fill a second bag so Next 5 is always populated
+        for &p in &bag.next_bag() {
+            queue.push_back(p);
+        }
+
         let first = queue.pop_front().unwrap();
         let active = ActivePiece::spawn(first);
+        let opener_tracker = OpenerTracker::new(opener_id, &first_bag);
 
         Self {
             board: Board::new(),
@@ -107,12 +133,44 @@ impl GameState {
             lines_cleared: 0,
             game_over: false,
             last_clear: None,
+            opener_id,
+            bag_mode,
+            opener_tracker,
+            opener_hits: 0,
+            opener_attempts: 0,
             undo_stack: Vec::new(),
         }
     }
 
     pub fn reset(&mut self, seed: u64) {
-        *self = Self::new(seed);
+        let opener_id = self.opener_id;
+        let bag_mode = self.bag_mode;
+        *self = Self::new_with_strategy(seed, opener_id, bag_mode);
+    }
+
+    pub fn set_strategy(&mut self, opener_id: OpenerId, bag_mode: BagMode, seed: u64) {
+        *self = Self::new_with_strategy(seed, opener_id, bag_mode);
+    }
+
+    pub fn current_hint(&self) -> Option<OpenerHint> {
+        if self.game_over {
+            return None;
+        }
+        let next_vec: Vec<Piece> = self.queue.iter().take(7).copied().collect();
+        self.opener_tracker
+            .current_hint(self.active.piece, self.hold, &next_vec, self.can_hold)
+    }
+
+    pub fn phase_label(&self) -> &'static str {
+        self.opener_tracker.phase_label()
+    }
+
+    pub fn opener_accuracy(&self) -> Option<f64> {
+        if self.opener_attempts == 0 {
+            None
+        } else {
+            Some((self.opener_hits as f64 / self.opener_attempts as f64) * 100.0)
+        }
     }
 
     pub fn next_pieces(&self, count: usize) -> Vec<Piece> {
@@ -213,6 +271,18 @@ impl GameState {
             self.active.last_was_rotation = false;
         }
 
+        let placed = self.active.placement();
+        match self.opener_tracker.on_piece_locked(placed) {
+            LockOutcome::Hit | LockOutcome::Completed => {
+                self.opener_hits += 1;
+                self.opener_attempts += 1;
+            }
+            LockOutcome::Miss => {
+                self.opener_attempts += 1;
+            }
+            LockOutcome::Inactive => {}
+        }
+
         let t_spin = self.board.detect_t_spin(
             self.active.piece,
             self.active.rot,
@@ -279,6 +349,9 @@ impl GameState {
             self.lines_cleared = snap.lines_cleared;
             self.game_over = snap.game_over;
             self.last_clear = snap.last_clear;
+            self.opener_tracker = snap.opener_tracker;
+            self.opener_hits = snap.opener_hits;
+            self.opener_attempts = snap.opener_attempts;
             return true;
         }
         false
@@ -286,7 +359,9 @@ impl GameState {
 
     fn pop_next_piece(&mut self) -> Piece {
         while self.queue.len() <= NEXT_QUEUE_LEN {
-            self.queue.push_back(self.bag.next_piece());
+            for &p in &self.bag.next_bag() {
+                self.queue.push_back(p);
+            }
         }
         self.queue.pop_front().unwrap()
     }
@@ -319,6 +394,9 @@ impl GameState {
             lines_cleared: self.lines_cleared,
             game_over: self.game_over,
             last_clear: self.last_clear,
+            opener_tracker: self.opener_tracker.clone(),
+            opener_hits: self.opener_hits,
+            opener_attempts: self.opener_attempts,
         });
     }
 }

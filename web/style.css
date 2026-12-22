@@ -83,8 +83,9 @@ body {
   margin-bottom: 8px;
 }
 
-.field input {
-  width: 72px;
+.field input,
+.field select {
+  width: 118px;
   background: #0b0f17;
   color: #f8fafc;
   border: 1px solid #334155;
@@ -92,6 +93,10 @@ body {
   padding: 4px 6px;
   font-family: inherit;
   font-size: 12px;
+}
+
+.field input {
+  width: 72px;
 }
 
 .toggle {

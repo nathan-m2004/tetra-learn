@@ -67,15 +67,25 @@ pub fn render(
         }
     }
 
-    // Strategy target ghost (Phase 2/3 hook)
+    // Phase / Strategy label above playfield
+    let phase = game.phase_label();
+    let phase_color = if game.opener_tracker.completed {
+        "#4ade80"
+    } else if game.opener_tracker.active {
+        "#38bdf8"
+    } else {
+        "#94a3b8"
+    };
+    ctx.set_fill_style_str(phase_color);
+    ctx.set_font("bold 13px ui-monospace, monospace");
+    let _ = ctx.fill_text(phase, BOARD_X + 2.0, 22.0);
+
+    // Strategy target ghost
+    let mut should_hold_alert = false;
     if let Some((target, should_hold)) = target_ghost {
+        should_hold_alert = should_hold;
         for (dx, dy) in target.piece.cells(target.rot) {
             draw_target_cell(ctx, target.x + dx, target.y + dy, target.piece.color_hex());
-        }
-        if should_hold {
-            ctx.set_fill_style_str("#f59e0b");
-            ctx.set_font("bold 14px ui-monospace, monospace");
-            let _ = ctx.fill_text("PRESS HOLD!", 20.0, BOARD_Y + 114.0);
         }
     }
 
@@ -104,22 +114,37 @@ pub fn render(
 
     // Left panel: HOLD + Stats
     draw_panel_label(ctx, "HOLD", 20.0, BOARD_Y + 14.0);
-    draw_box(ctx, 16.0, BOARD_Y + 22.0, 104.0, 72.0);
+    if should_hold_alert {
+        ctx.set_fill_style_str("#1c1917");
+        ctx.fill_rect(16.0, BOARD_Y + 22.0, 104.0, 72.0);
+        ctx.set_stroke_style_str("#f59e0b");
+        ctx.set_line_width(2.5);
+        ctx.stroke_rect(16.0, BOARD_Y + 22.0, 104.0, 72.0);
+        ctx.set_fill_style_str("#f59e0b");
+        ctx.set_font("bold 13px ui-monospace, monospace");
+        let _ = ctx.fill_text("PRESS HOLD!", 22.0, BOARD_Y + 114.0);
+    } else {
+        draw_box(ctx, 16.0, BOARD_Y + 22.0, 104.0, 72.0);
+    }
     if let Some(held) = game.hold {
         let alpha = if game.can_hold { 1.0 } else { 0.35 };
         draw_mini_piece(ctx, held, 68.0, BOARD_Y + 58.0, 18.0, alpha);
     }
 
     // Stats on left panel
-    let stats_y = BOARD_Y + 150.0;
+    let mut stats_y = BOARD_Y + 148.0;
+    if let Some(acc) = game.opener_accuracy() {
+        draw_stat(ctx, "ACCURACY", &format!("{:.0}%", acc), 20.0, stats_y);
+        stats_y += 50.0;
+    }
     draw_stat(ctx, "PIECES", &game.pieces_placed.to_string(), 20.0, stats_y);
-    draw_stat(ctx, "LINES", &game.lines_cleared.to_string(), 20.0, stats_y + 52.0);
-    draw_stat(ctx, "PPS", &format!("{:.2}", pps), 20.0, stats_y + 104.0);
+    draw_stat(ctx, "LINES", &game.lines_cleared.to_string(), 20.0, stats_y + 50.0);
+    draw_stat(ctx, "PPS", &format!("{:.2}", pps), 20.0, stats_y + 100.0);
     if game.b2b_count > 1 {
-        draw_stat(ctx, "B2B", &format!("x{}", game.b2b_count - 1), 20.0, stats_y + 156.0);
+        draw_stat(ctx, "B2B", &format!("x{}", game.b2b_count - 1), 20.0, stats_y + 150.0);
     }
     if game.combo > 0 {
-        draw_stat(ctx, "COMBO", &format!("{}x", game.combo), 20.0, stats_y + 208.0);
+        draw_stat(ctx, "COMBO", &format!("{}x", game.combo), 20.0, stats_y + 200.0);
     }
 
     // Last clear badge
