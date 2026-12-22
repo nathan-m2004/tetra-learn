@@ -16,12 +16,22 @@ const BOARD_H: f64 = CELL * VISIBLE_HEIGHT as f64;
 pub const CANVAS_W: u32 = (SIDE_W * 2.0 + BOARD_W) as u32;
 pub const CANVAS_H: u32 = (BOARD_Y + BOARD_H + 24.0) as u32;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlashKind {
+    None,
+    Hit,
+    Miss,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     ctx: &CanvasRenderingContext2d,
     game: &GameState,
     pps: f64,
     target_ghost: Option<(Placement, bool)>,
     midgame_style: MidgameStyle,
+    streak: u32,
+    flash: FlashKind,
 ) {
     // Background
     ctx.set_fill_style_str("#0b0f17");
@@ -48,7 +58,12 @@ pub fn render(
     ctx.stroke();
 
     // Board border
-    ctx.set_stroke_style_str("#334155");
+    let border_color = match flash {
+        FlashKind::Hit => "#4ade80",
+        FlashKind::Miss => "#f87171",
+        FlashKind::None => "#334155",
+    };
+    ctx.set_stroke_style_str(border_color);
     ctx.set_line_width(2.0);
     ctx.stroke_rect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
 
@@ -159,16 +174,22 @@ pub fn render(
     let mut stats_y = BOARD_Y + 148.0;
     if let Some(acc) = game.opener_accuracy() {
         draw_stat(ctx, "ACCURACY", &format!("{:.0}%", acc), 20.0, stats_y);
-        stats_y += 50.0;
+        stats_y += 44.0;
     }
+    draw_stat(ctx, "STREAK", &streak.to_string(), 20.0, stats_y);
+    stats_y += 44.0;
     draw_stat(ctx, "PIECES", &game.pieces_placed.to_string(), 20.0, stats_y);
-    draw_stat(ctx, "LINES", &game.lines_cleared.to_string(), 20.0, stats_y + 50.0);
-    draw_stat(ctx, "PPS", &format!("{:.2}", pps), 20.0, stats_y + 100.0);
+    stats_y += 44.0;
+    draw_stat(ctx, "LINES", &game.lines_cleared.to_string(), 20.0, stats_y);
+    stats_y += 44.0;
+    draw_stat(ctx, "PPS", &format!("{:.2}", pps), 20.0, stats_y);
+    stats_y += 44.0;
     if game.b2b_count > 1 {
-        draw_stat(ctx, "B2B", &format!("x{}", game.b2b_count - 1), 20.0, stats_y + 150.0);
+        draw_stat(ctx, "B2B", &format!("x{}", game.b2b_count - 1), 20.0, stats_y);
+        stats_y += 44.0;
     }
     if game.combo > 0 {
-        draw_stat(ctx, "COMBO", &format!("{}x", game.combo), 20.0, stats_y + 200.0);
+        draw_stat(ctx, "COMBO", &format!("{}x", game.combo), 20.0, stats_y);
     }
 
     // Last clear badge
