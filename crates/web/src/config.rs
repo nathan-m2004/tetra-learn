@@ -1,3 +1,4 @@
+use tetra_core::{BagMode, OpenerId};
 use web_sys::window;
 
 const STORAGE_KEY: &str = "tetra_learn_config_v1";
@@ -56,10 +57,23 @@ impl Default for KeyBinds {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct AppConfig {
     pub handling: HandlingConfig,
     pub binds: KeyBinds,
+    pub opener_id: OpenerId,
+    pub bag_mode: BagMode,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            handling: HandlingConfig::default(),
+            binds: KeyBinds::default(),
+            opener_id: OpenerId::Tki3,
+            bag_mode: BagMode::ValidForOpener,
+        }
+    }
 }
 
 impl AppConfig {
@@ -93,6 +107,8 @@ impl AppConfig {
                     }
                 }
                 "gravity" => cfg.handling.gravity_enabled = v == "1",
+                "opener_id" => cfg.opener_id = OpenerId::from_str(v),
+                "bag_mode" => cfg.bag_mode = BagMode::from_str(v),
                 "left" => cfg.binds.left = v.into(),
                 "right" => cfg.binds.right = v.into(),
                 "soft_drop" => cfg.binds.soft_drop = v.into(),
@@ -114,11 +130,13 @@ impl AppConfig {
             return;
         };
         let data = format!(
-            "das_ms={}\narr_ms={}\nsdf={}\ngravity={}\nleft={}\nright={}\nsoft_drop={}\nhard_drop={}\nrot_cw={}\nrot_ccw={}\nrot_180={}\nhold={}\nundo={}\nreset={}",
+            "das_ms={}\narr_ms={}\nsdf={}\ngravity={}\nopener_id={}\nbag_mode={}\nleft={}\nright={}\nsoft_drop={}\nhard_drop={}\nrot_cw={}\nrot_ccw={}\nrot_180={}\nhold={}\nundo={}\nreset={}",
             self.handling.das_ms,
             self.handling.arr_ms,
             self.handling.sdf,
             if self.handling.gravity_enabled { "1" } else { "0" },
+            self.opener_id.as_str(),
+            self.bag_mode.as_str(),
             self.binds.left,
             self.binds.right,
             self.binds.soft_drop,

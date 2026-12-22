@@ -68,4 +68,28 @@ impl BagGenerator {
         self.index += 1;
         p
     }
+
+    /// Generates a full shuffled 7-bag array.
+    pub fn next_bag(&mut self) -> [Piece; 7] {
+        let mut bag = Piece::ALL;
+        for i in (1..7).rev() {
+            let j = self.rng.gen_range(i + 1);
+            bag.swap(i, j);
+        }
+        bag
+    }
+
+    /// Generates a shuffled 7-bag that satisfies `predicate` (with bounded fallback).
+    pub fn next_bag_matching<F>(&mut self, mut predicate: F) -> [Piece; 7]
+    where
+        F: FnMut(&[Piece; 7]) -> bool,
+    {
+        for _ in 0..2048 {
+            let bag = self.next_bag();
+            if predicate(&bag) {
+                return bag;
+            }
+        }
+        self.next_bag()
+    }
 }

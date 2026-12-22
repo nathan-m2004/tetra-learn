@@ -5,10 +5,13 @@ mod renderer;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use tetra_core::GameState;
+use tetra_core::{BagMode, GameState, OpenerId};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, HtmlInputElement, KeyboardEvent};
+use web_sys::{
+    CanvasRenderingContext2d, HtmlCanvasElement, HtmlElement, HtmlInputElement, HtmlSelectElement,
+    KeyboardEvent,
+};
 
 use crate::config::AppConfig;
 use crate::input::InputState;
@@ -59,8 +62,10 @@ pub fn start() -> Result<(), JsValue> {
     sync_inputs_from_config(&document, &config);
 
     let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
+    let initial_game =
+        GameState::new_with_strategy(App::seed_now(), config.opener_id, config.bag_mode);
     let app = Rc::new(RefCell::new(App {
-        game: GameState::new(App::seed_now()),
+        game: initial_game,
         input: InputState::default(),
         config,
         ctx,
@@ -140,7 +145,8 @@ pub fn start() -> Result<(), JsValue> {
             } = *st;
             input.step(dt, &handling, game);
             let pps = st.pps(now_ms);
-            renderer::render(&st.ctx, &st.game, pps, None);
+            let hint = st.game.current_hint().map(|h| (h.target, h.should_hold));
+            renderer::render(&st.ctx, &st.game, pps, hint);
         }
         let _ = win_loop.request_animation_frame(
             raf_cb.borrow().as_ref().unwrap().as_ref().unchecked_ref(),
@@ -184,9 +190,62 @@ fn sync_inputs_from_config(doc: &web_sys::Document, cfg: &AppConfig) {
     {
         el.set_checked(cfg.handling.gravity_enabled);
     }
+    if let Some(el) = doc
+        .get_element_by_id("strategy-select")
+        .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        el.set_value(cfg.opener_id.as_str());
+    }
+    if let Some(el) = doc
+        .get_element_by_id("bag-mode-select")
+        .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        el.set_value(cfg.bag_mode.as_str());
+    }
 }
 
 fn wire_handling_controls(doc: &web_sys::Document, app: &Rc<RefCell<App>>) -> Result<(), JsValue> {
+    if let Some(el) = doc
+        .get_element_by_id("strategy-select")
+        .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        let app_c = Rc::clone(app);
+        let el_c = el.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let opener = OpenerId::from_str(&el_c.value());
+            let mut st = app_c.borrow_mut();
+            st.config.opener_id = opener;
+            let bag_mode = st.config.bag_mode;
+            st.config.save();
+            st.game.set_strategy(opener, bag_mode, App::seed_now());
+            st.input.reset_timers();
+            st.start_time_ms = None;
+            let _ = el_c.dyn_ref::<HtmlElement>().map(|h| h.blur());
+        });
+        el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
+
+    if let Some(el) = doc
+        .get_element_by_id("bag-mode-select")
+        .and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        let app_c = Rc::clone(app);
+        let el_c = el.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let bag_mode = BagMode::from_str(&el_c.value());
+            let mut st = app_c.borrow_mut();
+            st.config.bag_mode = bag_mode;
+            let opener = st.config.opener_id;
+            st.config.save();
+            st.game.set_strategy(opener, bag_mode, App::seed_now());
+            st.input.reset_timers();
+            st.start_time_ms = None;
+            let _ = el_c.dyn_ref::<HtmlElement>().map(|h| h.blur());
+        });
+        el.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref())?;
+        cb.forget();
+    }
     let bind_num = |id: &str, setter: fn(&mut AppConfig, f64)| -> Result<(), JsValue> {
         if let Some(el) = doc
             .get_element_by_id(id)
