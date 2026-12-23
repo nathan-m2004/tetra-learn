@@ -267,6 +267,108 @@ impl App {
         self.last_solve_sig = None;
     }
 
+    fn commit_drop(&mut self, now_ms: f64) {
+        let prev_pieces = self.game.pieces_placed;
+        let opener_hint = self.game.current_hint().map(|h| (h.target, h.should_hold));
+        let is_opener_target = opener_hint.is_some();
+        let active_target = opener_hint.or_else(|| {
+            if !self.game.game_over && self.config.midgame_style != MidgameStyle::Off {
+                self.midgame_hint
+            } else {
+                None
+            }
+        });
+        let stat_key = if is_opener_target {
+            match self.config.opener_id {
+                OpenerId::None => None,
+                id => Some(id.as_str()),
+            }
+        } else {
+            match self.config.midgame_style {
+                MidgameStyle::Off => None,
+                style => Some(style.as_str()),
+            }
+        };
+
+        if let Some((target, should_hold)) = active_target {
+            let drop_y = self.game.ghost_y();
+            let intended = Placement::new(
+                self.game.active.piece,
+                self.game.active.rot,
+                self.game.active.x,
+                drop_y,
+            );
+            let is_hit = !should_hold
+                && target.piece == intended.piece
+                && target.same_cells(intended);
+
+            if !is_hit && self.config.strict_mode {
+                self.flash_kind = FlashKind::Miss;
+                self.flash_until_ms = now_ms + 220.0;
+                self.streak = 0;
+                self.reveal_hint_after_error = true;
+                if let Some(key) = stat_key {
+                    self.stats.record_miss(key);
+                }
+                self.play_sfx(Sfx::Miss);
+                self.refresh_stats_ui();
+                return;
+            }
+
+            let was_completed = self.game.opener_tracker.completed;
+            let clear = self.game.hard_drop();
+            self.input.reset_piece_timers();
+            if self.game.pieces_placed > prev_pieces {
+                if self.start_time_ms.is_none() {
+                    self.start_time_ms = Some(now_ms);
+                }
+                self.play_sfx(Sfx::HardDrop);
+                self.play_clear_sfx(clear);
+            }
+
+            if is_hit {
+                self.streak = self.streak.saturating_add(1);
+                self.reveal_hint_after_error = false;
+                self.flash_kind = FlashKind::Hit;
+                self.flash_until_ms = now_ms + 120.0;
+                let mut opener_done = false;
+                if let Some(key) = stat_key {
+                    let streak = self.streak;
+                    self.stats.record_hit(key, streak);
+                    if !was_completed && self.game.opener_tracker.completed {
+                        self.stats.record_completion(key);
+                        opener_done = true;
+                    }
+                }
+                if opener_done {
+                    self.play_sfx(Sfx::OpenerComplete);
+                } else {
+                    self.play_sfx(Sfx::Hit);
+                }
+            } else {
+                self.streak = 0;
+                self.reveal_hint_after_error = true;
+                self.flash_kind = FlashKind::Miss;
+                self.flash_until_ms = now_ms + 220.0;
+                if let Some(key) = stat_key {
+                    self.stats.record_miss(key);
+                }
+                self.play_sfx(Sfx::Miss);
+            }
+            self.refresh_stats_ui();
+        } else {
+            let clear = self.game.hard_drop();
+            self.input.reset_piece_timers();
+            if self.game.pieces_placed > prev_pieces {
+                if self.start_time_ms.is_none() {
+                    self.start_time_ms = Some(now_ms);
+                }
+                self.play_sfx(Sfx::HardDrop);
+                self.play_clear_sfx(clear);
+            }
+        }
+    }
+
     fn play_sfx(&mut self, sfx: Sfx) {
         self.audio
             .play(sfx, self.config.sfx_enabled, self.config.sfx_volume);
@@ -597,116 +699,7 @@ pub fn start() -> Result<(), JsValue> {
             if code == cfg.binds.hard_drop {
                 e.prevent_default();
                 let now_ms = perf.as_ref().map(|p| p.now()).unwrap_or(0.0);
-                let opener_hint = st.game.current_hint().map(|h| (h.target, h.should_hold));
-                let is_opener_target = opener_hint.is_some();
-                let active_target = opener_hint.or_else(|| {
-                    if !st.game.game_over && st.config.midgame_style != MidgameStyle::Off {
-                        st.midgame_hint
-                    } else {
-                        None
-                    }
-                });
-                let stat_key = if is_opener_target {
-                    match st.config.opener_id {
-                        OpenerId::None => None,
-                        id => Some(id.as_str()),
-                    }
-                } else {
-                    match st.config.midgame_style {
-                        MidgameStyle::Off => None,
-                        style => Some(style.as_str()),
-                    }
-                };
-
-                if let Some((target, should_hold)) = active_target {
-                    let drop_y = st.game.ghost_y();
-                    let intended = Placement::new(
-                        st.game.active.piece,
-                        st.game.active.rot,
-                        st.game.active.x,
-                        drop_y,
-                    );
-                    let is_hit = !should_hold
-                        && target.piece == intended.piece
-                        && target.same_cells(intended);
-
-                    if !is_hit && cfg.strict_mode {
-                        st.flash_kind = FlashKind::Miss;
-                        st.flash_until_ms = now_ms + 220.0;
-                        st.streak = 0;
-                        st.reveal_hint_after_error = true;
-                        if let Some(key) = stat_key {
-                            st.stats.record_miss(key);
-                        }
-                        st.play_sfx(Sfx::Miss);
-                        st.refresh_stats_ui();
-                        return;
-                    }
-
-                    let was_completed = st.game.opener_tracker.completed;
-                    let ev = {
-                        let App {
-                            ref mut input,
-                            ref mut game,
-                            ..
-                        } = *st;
-                        input.on_key_down(&code, &cfg, game, seed)
-                    };
-                    if st.start_time_ms.is_none() && st.game.pieces_placed > prev_pieces {
-                        st.start_time_ms = Some(now_ms);
-                    }
-                    if ev.hard_dropped {
-                        st.play_sfx(Sfx::HardDrop);
-                        st.play_clear_sfx(ev.clear);
-                    }
-
-                    if is_hit {
-                        st.streak = st.streak.saturating_add(1);
-                        st.reveal_hint_after_error = false;
-                        st.flash_kind = FlashKind::Hit;
-                        st.flash_until_ms = now_ms + 120.0;
-                        let mut opener_done = false;
-                        if let Some(key) = stat_key {
-                            let streak = st.streak;
-                            st.stats.record_hit(key, streak);
-                            if !was_completed && st.game.opener_tracker.completed {
-                                st.stats.record_completion(key);
-                                opener_done = true;
-                            }
-                        }
-                        if opener_done {
-                            st.play_sfx(Sfx::OpenerComplete);
-                        } else {
-                            st.play_sfx(Sfx::Hit);
-                        }
-                    } else {
-                        st.streak = 0;
-                        st.reveal_hint_after_error = true;
-                        st.flash_kind = FlashKind::Miss;
-                        st.flash_until_ms = now_ms + 220.0;
-                        if let Some(key) = stat_key {
-                            st.stats.record_miss(key);
-                        }
-                        st.play_sfx(Sfx::Miss);
-                    }
-                    st.refresh_stats_ui();
-                } else {
-                    let ev = {
-                        let App {
-                            ref mut input,
-                            ref mut game,
-                            ..
-                        } = *st;
-                        input.on_key_down(&code, &cfg, game, seed)
-                    };
-                    if ev.hard_dropped {
-                        st.play_sfx(Sfx::HardDrop);
-                        st.play_clear_sfx(ev.clear);
-                    }
-                    if st.start_time_ms.is_none() && st.game.pieces_placed > prev_pieces {
-                        st.start_time_ms = Some(now_ms);
-                    }
-                }
+                st.commit_drop(now_ms);
                 return;
             }
 
@@ -771,7 +764,7 @@ pub fn start() -> Result<(), JsValue> {
             st.last_time_ms = now_ms;
             if !st.menu_open {
                 let handling = st.config.handling.clone();
-                let moved = {
+                let step_ev = {
                     let App {
                         ref mut input,
                         ref mut game,
@@ -779,8 +772,11 @@ pub fn start() -> Result<(), JsValue> {
                     } = *st;
                     input.step(dt, &handling, game)
                 };
-                if moved {
+                if step_ev.moved {
                     st.play_sfx(Sfx::Move);
+                }
+                if step_ev.should_lock {
+                    st.commit_drop(now_ms);
                 }
             }
 
@@ -921,6 +917,7 @@ fn sync_inputs_from_config(doc: &Document, cfg: &AppConfig) {
     set_input("arr-input", &format!("{}", cfg.handling.arr_ms as i32));
     set_input("sdf-input", &format!("{}", cfg.handling.sdf as i32));
     set_check("gravity-toggle", cfg.handling.gravity_enabled);
+    set_input("gravity-ms-input", &format!("{}", cfg.handling.gravity_ms as i32));
 
     set_select("strategy-select", cfg.opener_id.as_str());
     set_select("bag-mode-select", cfg.bag_mode.as_str());
@@ -1095,6 +1092,9 @@ fn wire_handling_controls(doc: &Document, app: &Rc<RefCell<App>>) -> Result<(), 
     bind_num("das-input", |c, v| c.handling.das_ms = v.clamp(0.0, 500.0))?;
     bind_num("arr-input", |c, v| c.handling.arr_ms = v.clamp(0.0, 200.0))?;
     bind_num("sdf-input", |c, v| c.handling.sdf = v.clamp(0.0, 60.0))?;
+    bind_num("gravity-ms-input", |c, v| {
+        c.handling.gravity_ms = v.clamp(50.0, 2000.0)
+    })?;
 
     if let Some(el) = doc
         .get_element_by_id("gravity-toggle")

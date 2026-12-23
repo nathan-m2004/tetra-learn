@@ -15,6 +15,8 @@ pub struct HandlingConfig {
     pub sdf: f64,
     /// Gravity enabled toggle (off by default in training mode).
     pub gravity_enabled: bool,
+    /// Gravity drop interval in milliseconds per cell (`50.0..=2000.0`).
+    pub gravity_ms: f64,
 }
 
 impl Default for HandlingConfig {
@@ -24,6 +26,7 @@ impl Default for HandlingConfig {
             arr_ms: 10.0,
             sdf: 0.0,
             gravity_enabled: false,
+            gravity_ms: 700.0,
         }
     }
 }
@@ -182,6 +185,13 @@ impl AppConfig {
                     }
                 }
                 "gravity" => cfg.handling.gravity_enabled = v == "1",
+                "gravity_ms" => {
+                    if let Ok(n) = v.parse::<f64>() {
+                        if n.is_finite() {
+                            cfg.handling.gravity_ms = n.clamp(50.0, 2000.0);
+                        }
+                    }
+                }
                 "opener_id" => cfg.opener_id = OpenerId::from_str(v),
                 "bag_mode" => cfg.bag_mode = BagMode::from_str(v),
                 "midgame_style" => cfg.midgame_style = MidgameStyle::parse(v),
@@ -266,6 +276,7 @@ impl AppConfig {
             format!("arr_ms={}", self.handling.arr_ms),
             format!("sdf={}", self.handling.sdf),
             format!("gravity={}", if self.handling.gravity_enabled { "1" } else { "0" }),
+            format!("gravity_ms={}", self.handling.gravity_ms),
             format!("opener_id={}", self.opener_id.as_str()),
             format!("bag_mode={}", self.bag_mode.as_str()),
             format!("midgame_style={}", self.midgame_style.as_str()),

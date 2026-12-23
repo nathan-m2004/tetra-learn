@@ -18,6 +18,15 @@ enum HorizDir {
     Right,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StepEvents {
+    pub moved: bool,
+    pub should_lock: bool,
+}
+
+const LOCK_DELAY_MS: f64 = 500.0;
+const MAX_LOCK_RESETS: u8 = 15;
+
 #[derive(Debug, Default)]
 pub struct InputState {
     left_held: bool,
@@ -28,6 +37,8 @@ pub struct InputState {
     soft_drop_held: bool,
     sd_elapsed: f64,
     gravity_elapsed: f64,
+    lock_elapsed: f64,
+    lock_resets: u8,
 }
 
 impl InputState {
@@ -36,6 +47,21 @@ impl InputState {
         self.arr_elapsed = 0.0;
         self.sd_elapsed = 0.0;
         self.gravity_elapsed = 0.0;
+        self.lock_elapsed = 0.0;
+        self.lock_resets = 0;
+    }
+
+    pub fn reset_piece_timers(&mut self) {
+        self.gravity_elapsed = 0.0;
+        self.lock_elapsed = 0.0;
+        self.lock_resets = 0;
+    }
+
+    fn on_grounded_adjustment(&mut self, game: &GameState) {
+        if game.active.y == game.ghost_y() && self.lock_resets < MAX_LOCK_RESETS {
+            self.lock_elapsed = 0.0;
+            self.lock_resets += 1;
+        }
     }
 
     pub fn clear_held(&mut self) {
@@ -62,6 +88,9 @@ impl InputState {
             self.das_elapsed = 0.0;
             self.arr_elapsed = 0.0;
             ev.moved = game.move_x(-1);
+            if ev.moved {
+                self.on_grounded_adjustment(game);
+            }
             ev.consumed = true;
             return ev;
         }
@@ -71,6 +100,9 @@ impl InputState {
             self.das_elapsed = 0.0;
             self.arr_elapsed = 0.0;
             ev.moved = game.move_x(1);
+            if ev.moved {
+                self.on_grounded_adjustment(game);
+            }
             ev.consumed = true;
             return ev;
         }
@@ -89,34 +121,43 @@ impl InputState {
             let prev_pieces = game.pieces_placed;
             ev.clear = game.hard_drop();
             ev.hard_dropped = game.pieces_placed > prev_pieces;
-            self.gravity_elapsed = 0.0;
+            self.reset_piece_timers();
             ev.consumed = true;
             return ev;
         }
         if code == b.rot_cw {
             ev.rotated = game.rotate(RotateDir::Cw);
+            if ev.rotated {
+                self.on_grounded_adjustment(game);
+            }
             ev.consumed = true;
             return ev;
         }
         if code == b.rot_ccw {
             ev.rotated = game.rotate(RotateDir::Ccw);
+            if ev.rotated {
+                self.on_grounded_adjustment(game);
+            }
             ev.consumed = true;
             return ev;
         }
         if code == b.rot_180 {
             ev.rotated = game.rotate(RotateDir::Flip180);
+            if ev.rotated {
+                self.on_grounded_adjustment(game);
+            }
             ev.consumed = true;
             return ev;
         }
         if code == b.hold {
             ev.held = game.hold();
-            self.gravity_elapsed = 0.0;
+            self.reset_piece_timers();
             ev.consumed = true;
             return ev;
         }
         if code == b.undo {
             game.undo();
-            self.gravity_elapsed = 0.0;
+            self.reset_piece_timers();
             ev.consumed = true;
             return ev;
         }
@@ -159,9 +200,9 @@ impl InputState {
         }
     }
 
-    /// Advances DAS/ARR, soft drop, and optional gravity. Returns `true` if horizontal movement occurred.
-    pub fn step(&mut self, dt_ms: f64, handling: &HandlingConfig, game: &mut GameState) -> bool {
-        let mut moved = false;
+    /// Advances DAS/ARR, soft drop, and optional gravity + lock delay.
+    pub fn step(&mut self, dt_ms: f64, handling: &HandlingConfig, game: &mut GameState) -> StepEvents {
+        let mut events = StepEvents::default();
         // Horizontal DAS / ARR
         if let Some(dir) = self.active_dir {
             let dx = match dir {
@@ -172,18 +213,21 @@ impl InputState {
             if self.das_elapsed >= handling.das_ms {
                 if handling.arr_ms <= 0.0 {
                     while game.move_x(dx) {
-                        moved = true;
+                        events.moved = true;
                     }
                 } else {
                     self.arr_elapsed += dt_ms;
                     while self.arr_elapsed >= handling.arr_ms {
                         self.arr_elapsed -= handling.arr_ms;
                         if game.move_x(dx) {
-                            moved = true;
+                            events.moved = true;
                         } else {
                             break;
                         }
                     }
+                }
+                if events.moved {
+                    self.on_grounded_adjustment(game);
                 }
             }
         }
@@ -204,15 +248,31 @@ impl InputState {
             }
         }
 
-        // Optional gravity (~1 cell / 700ms)
+        // Optional gravity + standard 500ms lock delay
         if handling.gravity_enabled && !game.game_over {
-            self.gravity_elapsed += dt_ms;
-            while self.gravity_elapsed >= 700.0 {
-                self.gravity_elapsed -= 700.0;
-                game.soft_drop();
+            let grav_interval = handling.gravity_ms.clamp(50.0, 2000.0);
+            if game.active.y > game.ghost_y() {
+                self.lock_elapsed = 0.0;
+                self.gravity_elapsed += dt_ms;
+                while self.gravity_elapsed >= grav_interval {
+                    self.gravity_elapsed -= grav_interval;
+                    if !game.soft_drop() {
+                        break;
+                    }
+                }
+            } else {
+                self.gravity_elapsed = 0.0;
+                self.lock_elapsed += dt_ms;
+                if self.lock_elapsed >= LOCK_DELAY_MS {
+                    self.reset_piece_timers();
+                    events.should_lock = true;
+                }
             }
+        } else {
+            self.gravity_elapsed = 0.0;
+            self.lock_elapsed = 0.0;
         }
 
-        moved
+        events
     }
 }
