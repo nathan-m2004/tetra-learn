@@ -821,10 +821,11 @@ pub fn start() -> Result<(), JsValue> {
 
             let pps = st.pps(now_ms);
             let dpr = win_loop.device_pixel_ratio().clamp(1.0, 3.0);
-            let total_scale = st.config.board_scale * dpr;
-            let _ = st
-                .ctx
-                .set_transform(total_scale, 0.0, 0.0, total_scale, 0.0, 0.0);
+            let css_w = (renderer::CANVAS_W as f64 * st.config.board_scale).round();
+            let css_h = (renderer::CANVAS_H as f64 * st.config.board_scale).round();
+            let sx = (css_w * dpr).round() / renderer::CANVAS_W as f64;
+            let sy = (css_h * dpr).round() / renderer::CANVAS_H as f64;
+            let _ = st.ctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
             renderer::render(
                 &st.ctx,
                 &st.game,
@@ -870,8 +871,8 @@ fn apply_appearance_to_dom(doc: &Document, cfg: &AppConfig) {
             .unwrap_or(1.0);
         let css_w = (renderer::CANVAS_W as f64 * cfg.board_scale).round();
         let css_h = (renderer::CANVAS_H as f64 * cfg.board_scale).round();
-        let buf_w = (renderer::CANVAS_W as f64 * cfg.board_scale * dpr).round() as u32;
-        let buf_h = (renderer::CANVAS_H as f64 * cfg.board_scale * dpr).round() as u32;
+        let buf_w = (css_w * dpr).round() as u32;
+        let buf_h = (css_h * dpr).round() as u32;
         if canvas.width() != buf_w || canvas.height() != buf_h {
             canvas.set_width(buf_w);
             canvas.set_height(buf_h);
