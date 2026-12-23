@@ -851,9 +851,9 @@ fn apply_appearance_to_dom(doc: &Document, cfg: &AppConfig) {
     theme::apply_theme_to_dom(doc, cfg.theme);
     if let Some(root) = doc.document_element() {
         if let Ok(html) = root.dyn_into::<HtmlElement>() {
-            let _ = html
-                .style()
-                .set_property("--board-scale", &format!("{:.2}", cfg.board_scale));
+            let style = html.style();
+            let _ = style.set_property("--board-scale", &format!("{:.2}", cfg.board_scale));
+            let _ = style.set_property("--ui-scale", &format!("{:.2}", cfg.ui_scale));
         }
     }
 }
@@ -916,6 +916,10 @@ fn sync_inputs_from_config(doc: &Document, cfg: &AppConfig) {
     let scale_pct = (cfg.board_scale * 100.0).round() as i32;
     set_input("board-scale-input", &scale_pct.to_string());
     set_text_by_id(doc, "board-scale-value", &format!("{scale_pct}%"));
+
+    let ui_scale_pct = (cfg.ui_scale * 100.0).round() as i32;
+    set_input("ui-scale-input", &ui_scale_pct.to_string());
+    set_text_by_id(doc, "ui-scale-value", &format!("{ui_scale_pct}%"));
 
     set_input("next-count-input", &cfg.next_count.to_string());
     set_text_by_id(doc, "next-count-value", &cfg.next_count.to_string());
@@ -1339,7 +1343,11 @@ fn wire_handling_controls(doc: &Document, app: &Rc<RefCell<App>>) -> Result<(), 
         c.target_ghost_opacity = (v / 100.0).clamp(0.10, 0.80);
     })?;
     bind_range("board-scale-input", "board-scale-value", "%", |c, v, doc| {
-        c.board_scale = (v / 100.0).clamp(0.75, 1.50);
+        c.board_scale = (v / 100.0).clamp(0.75, 2.00);
+        apply_appearance_to_dom(doc, c);
+    })?;
+    bind_range("ui-scale-input", "ui-scale-value", "%", |c, v, doc| {
+        c.ui_scale = (v / 100.0).clamp(0.85, 1.60);
         apply_appearance_to_dom(doc, c);
     })?;
     bind_range("next-count-input", "next-count-value", "", |c, v, _| {

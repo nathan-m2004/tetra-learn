@@ -99,6 +99,7 @@ pub struct AppConfig {
     pub grid_opacity: f64,
     pub target_ghost_opacity: f64,
     pub board_scale: f64,
+    pub ui_scale: f64,
     pub next_count: usize,
     pub zen_mode: bool,
     pub sfx_enabled: bool,
@@ -120,7 +121,8 @@ impl Default for AppConfig {
             palette: PiecePalette::Guideline,
             grid_opacity: 0.35,
             target_ghost_opacity: 0.24,
-            board_scale: 1.0,
+            board_scale: 1.15,
+            ui_scale: 1.15,
             next_count: 5,
             zen_mode: false,
             sfx_enabled: true,
@@ -217,7 +219,14 @@ impl AppConfig {
                 "board_scale" => {
                     if let Ok(n) = v.parse::<f64>() {
                         if n.is_finite() {
-                            cfg.board_scale = n.clamp(0.75, 1.50);
+                            cfg.board_scale = n.clamp(0.75, 2.00);
+                        }
+                    }
+                }
+                "ui_scale" => {
+                    if let Ok(n) = v.parse::<f64>() {
+                        if n.is_finite() {
+                            cfg.ui_scale = n.clamp(0.85, 1.60);
                         }
                     }
                 }
@@ -268,6 +277,7 @@ impl AppConfig {
             format!("grid_opacity={}", self.grid_opacity),
             format!("target_ghost_opacity={}", self.target_ghost_opacity),
             format!("board_scale={}", self.board_scale),
+            format!("ui_scale={}", self.ui_scale),
             format!("next_count={}", self.next_count),
             format!("zen_mode={}", if self.zen_mode { "1" } else { "0" }),
             format!("sfx_enabled={}", if self.sfx_enabled { "1" } else { "0" }),
