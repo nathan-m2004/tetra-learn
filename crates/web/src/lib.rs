@@ -820,6 +820,11 @@ pub fn start() -> Result<(), JsValue> {
             };
 
             let pps = st.pps(now_ms);
+            let dpr = win_loop.device_pixel_ratio().clamp(1.0, 3.0);
+            let total_scale = st.config.board_scale * dpr;
+            let _ = st
+                .ctx
+                .set_transform(total_scale, 0.0, 0.0, total_scale, 0.0, 0.0);
             renderer::render(
                 &st.ctx,
                 &st.game,
@@ -854,6 +859,27 @@ fn apply_appearance_to_dom(doc: &Document, cfg: &AppConfig) {
             let style = html.style();
             let _ = style.set_property("--board-scale", &format!("{:.2}", cfg.board_scale));
             let _ = style.set_property("--ui-scale", &format!("{:.2}", cfg.ui_scale));
+        }
+    }
+    if let Some(canvas) = doc
+        .get_element_by_id("game-canvas")
+        .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+    {
+        let dpr = web_sys::window()
+            .map(|w| w.device_pixel_ratio().clamp(1.0, 3.0))
+            .unwrap_or(1.0);
+        let css_w = (renderer::CANVAS_W as f64 * cfg.board_scale).round();
+        let css_h = (renderer::CANVAS_H as f64 * cfg.board_scale).round();
+        let buf_w = (renderer::CANVAS_W as f64 * cfg.board_scale * dpr).round() as u32;
+        let buf_h = (renderer::CANVAS_H as f64 * cfg.board_scale * dpr).round() as u32;
+        if canvas.width() != buf_w || canvas.height() != buf_h {
+            canvas.set_width(buf_w);
+            canvas.set_height(buf_h);
+        }
+        if let Ok(html) = canvas.dyn_into::<HtmlElement>() {
+            let style = html.style();
+            let _ = style.set_property("width", &format!("{css_w}px"));
+            let _ = style.set_property("height", &format!("{css_h}px"));
         }
     }
 }

@@ -41,9 +41,6 @@ body {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg);
-  transform: scale(var(--board-scale, 1));
-  transform-origin: center center;
-  transition: transform 120ms ease-out;
 }
 
 .menu-pill {
